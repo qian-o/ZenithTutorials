@@ -2,23 +2,37 @@
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="Roslynator.Analyzers" Version="5.0.1">
+            <PrivateAssets>all</PrivateAssets>
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+        <PackageReference Include="Silk.NET.Input" Version="2.23.0" />
         <PackageReference Include="Silk.NET.Windowing" Version="2.23.0" />
-        <PackageReference Include="Zenith.NET.Compiler" Version="1.1.0" />
-        <PackageReference Include="Zenith.NET.DirectX12" Version="1.1.0" />
-        <PackageReference Include="Zenith.NET.Extensions.ImageSharp" Version="1.1.0" />
-        <PackageReference Include="Zenith.NET.Metal" Version="1.1.0" />
-        <PackageReference Include="Zenith.NET.Vulkan" Version="1.1.0" />
+        <PackageReference Include="Zenith.NET.Compiler" Version="1.2.0-alpha" />
+        <PackageReference Include="Zenith.NET.DirectX12" Version="1.2.0-alpha" />
+        <PackageReference Include="Zenith.NET.Extensions.ImageSharp" Version="1.2.0-alpha" />
+        <PackageReference Include="Zenith.NET.Extensions.ImGui" Version="1.2.0-alpha" />
+        <PackageReference Include="Zenith.NET.Extensions.Skia" Version="1.2.0-alpha" />
+        <PackageReference Include="Zenith.NET.Extensions.Upscaling" Version="1.2.0-alpha" />
+        <PackageReference Include="Zenith.NET.Metal" Version="1.2.0-alpha" />
+        <PackageReference Include="Zenith.NET.Vulkan" Version="1.2.0-alpha" />
     </ItemGroup>
 
     <ItemGroup>
-        <None Update="Assets\Shaders\**\*;Assets\Textures\**\*">
+        <NGXRuntime Include="All" />
+        <FSRRuntime Include="All" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Update="Assets\**\*">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
     </ItemGroup>

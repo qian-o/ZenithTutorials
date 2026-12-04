@@ -1,20 +1,26 @@
 ﻿namespace ZenithTutorials.Renderers;
 
-internal class HelloTriangleRenderer : IRenderer
+internal unsafe class HelloTriangleRenderer : Renderer
 {
     private readonly Buffer vertexBuffer;
+    private readonly Buffer constantBuffer;
     private readonly GraphicsPipeline pipeline;
+
+    private float elapsedSeconds;
 
     public HelloTriangleRenderer()
     {
+        const float Radius = 0.62f;
+
         Vertex[] vertices =
         [
-            new(new(0.0f, 0.6f, 0.0f), new(1.0f, 0.2f, 0.15f, 1.0f)),
-            new(new(0.6f, -0.5f, 0.0f), new(0.15f, 0.85f, 0.35f, 1.0f)),
-            new(new(-0.6f, -0.5f, 0.0f), new(0.2f, 0.45f, 1.0f, 1.0f))
+            new(PointOnCircle(90.0f, Radius), new(0.96f, 0.12f, 0.24f, 1.0f)),
+            new(PointOnCircle(210.0f, Radius), new(0.06f, 0.78f, 0.52f, 1.0f)),
+            new(PointOnCircle(330.0f, Radius), new(0.14f, 0.38f, 0.98f, 1.0f))
         ];
 
         vertexBuffer = App.LoadBuffer(vertices, BufferUsages.Vertex);
+        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
 
         InputLayout inputLayout = new();
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Position });
@@ -41,39 +47,69 @@ internal class HelloTriangleRenderer : IRenderer
                 Blend = BlendState.Opaque()
             }
         });
+
+        Update(0.0);
     }
 
-    public void Update(double deltaTime)
+    public override void Update(double deltaSeconds)
     {
+        elapsedSeconds += (float)deltaSeconds;
+
+        Constants constants = new()
+        {
+            Time = elapsedSeconds,
+            AspectRatio = App.AspectRatio
+        };
+
+        constantBuffer.Upload(0, new()
+        {
+            Pointer = (nint)(&constants),
+            SizeInBytes = (uint)sizeof(Constants)
+        });
     }
 
-    public void Render(CommandBuffer commandBuffer, Texture drawable)
+    public override void Render(CommandBuffer commandBuffer, Texture drawable)
     {
-        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, new(0.04f, 0.055f, 0.075f, 1.0f))], null);
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], null);
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
+        commandBuffer.SetConstantBuffer(constantBuffer, 0);
 
         commandBuffer.Draw(3, 1, 0, 0);
 
         commandBuffer.EndRenderPass();
     }
 
-    public void Resize(uint width, uint height)
+    protected override void Destroy()
     {
+        pipeline?.Dispose();
+        constantBuffer?.Dispose();
+        vertexBuffer?.Dispose();
     }
 
-    public void Dispose()
+    private static Vector3 PointOnCircle(float degrees, float radius)
     {
-        pipeline.Dispose();
-        vertexBuffer.Dispose();
+        float radians = float.DegreesToRadians(degrees);
+
+        return new(MathF.Cos(radians) * radius, MathF.Sin(radians) * radius, 0.0f);
     }
 }
 
 [StructLayout(LayoutKind.Sequential)]
-file struct Vertex(Vector3 position, Vector4 color)
+file readonly struct Vertex(Vector3 position, Vector4 color)
 {
-    public Vector3 Position = position;
+    public readonly Vector3 Position = position;
 
-    public Vector4 Color = color;
+    public readonly Vector4 Color = color;
+}
+
+[StructLayout(LayoutKind.Explicit, Size = 16)]
+file struct Constants
+{
+    [FieldOffset(0)]
+    public float Time;
+
+    [FieldOffset(4)]
+    public float AspectRatio;
 }

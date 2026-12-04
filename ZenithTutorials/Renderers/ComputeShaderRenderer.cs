@@ -1,84 +1,95 @@
 ﻿namespace ZenithTutorials.Renderers;
 
-internal class ComputeShaderRenderer : IRenderer
+internal unsafe class ComputeShaderRenderer : Renderer
 {
-    private const uint ThreadGroupSize = 16;
-
-    private readonly Texture inputTexture;
-    private readonly Texture outputTexture;
     private readonly Buffer constantBuffer;
-    private readonly ComputePipeline computePipeline;
+    private readonly ComputePipeline pipeline;
 
-    private bool processed;
+    private Texture? outputTexture;
+    private float elapsedSeconds;
 
     public ComputeShaderRenderer()
     {
-        inputTexture = App.LoadTexture("shoko.png", false, false);
-
-        outputTexture = App.Context.CreateTexture(new()
-        {
-            Type = TextureType.Texture2D,
-            Format = PixelFormat.R32G32B32A32Float,
-            Width = inputTexture.Desc.Width,
-            Height = inputTexture.Desc.Height,
-            Depth = 1,
-            MipLevels = 1,
-            ArrayLayers = 1,
-            SampleCount = SampleCount.Count1,
-            Usages = TextureUsages.Sampled | TextureUsages.Storage
-        });
-
-        Constants constants = new()
-        {
-            Width = inputTexture.Desc.Width,
-            Height = inputTexture.Desc.Height,
-            Input = inputTexture.SampledHandle,
-            Output = outputTexture.StorageHandle
-        };
-
-        constantBuffer = App.LoadBuffer([constants], BufferUsages.Constant);
+        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
 
         using Shader computeShader = App.LoadShader("ComputeShader.slang", "CSMain");
 
-        computePipeline = App.Context.CreateComputePipeline(new() { ComputeShader = computeShader });
+        pipeline = App.Context.CreateComputePipeline(new() { ComputeShader = computeShader });
     }
 
-    public void Update(double deltaTime)
+    public override void Update(double deltaSeconds)
     {
+        elapsedSeconds += (float)deltaSeconds;
     }
 
-    public void Render(CommandBuffer commandBuffer, Texture drawable)
+    public override void Render(CommandBuffer commandBuffer, Texture drawable)
     {
-        if (!processed)
+        bool isFirstFrame = outputTexture is null;
+
+        if (outputTexture is null)
         {
-            commandBuffer.Transition(outputTexture, default, TextureLayout.Undefined, TextureLayout.Storage);
-
-            commandBuffer.SetPipeline(computePipeline);
-            commandBuffer.SetConstantBuffer(constantBuffer, 0);
-            commandBuffer.Dispatch((inputTexture.Desc.Width + ThreadGroupSize - 1) / ThreadGroupSize, (inputTexture.Desc.Height + ThreadGroupSize - 1) / ThreadGroupSize, 1);
-
-            commandBuffer.Transition(outputTexture, default, TextureLayout.Storage, TextureLayout.Sampled);
-
-            processed = true;
+            outputTexture = App.Context.CreateTexture(new()
+            {
+                Type = TextureType.Texture2D,
+                Format = PixelFormat.R16G16B16A16Float,
+                Width = App.Width,
+                Height = App.Height,
+                Depth = 1,
+                MipLevels = 1,
+                ArrayLayers = 1,
+                SampleCount = SampleCount.Count1,
+                Usages = TextureUsages.Sampled | TextureUsages.Storage
+            });
         }
 
-        App.PresentTexture(commandBuffer, drawable, outputTexture, false);
+        Constants constants = new()
+        {
+            Width = App.Width,
+            Height = App.Height,
+            Time = elapsedSeconds,
+            Output = outputTexture.StorageHandle
+        };
+
+        constantBuffer.Upload(0, new()
+        {
+            Pointer = (nint)(&constants),
+            SizeInBytes = (uint)sizeof(Constants)
+        });
+
+        ThreadGroup group = pipeline.Desc.ComputeShader.Desc.ThreadGroup;
+
+        commandBuffer.Transition(outputTexture, default, isFirstFrame ? TextureLayout.Undefined : TextureLayout.Sampled, TextureLayout.Storage);
+
+        commandBuffer.SetPipeline(pipeline);
+        commandBuffer.SetConstantBuffer(constantBuffer, 0);
+        commandBuffer.Dispatch((App.Width + group.X - 1) / group.X, (App.Height + group.Y - 1) / group.Y, 1);
+
+        commandBuffer.Transition(outputTexture, default, TextureLayout.Storage, TextureLayout.Sampled);
+
+        App.PresentTexture(commandBuffer, drawable, outputTexture, true);
     }
 
-    public void Resize(uint width, uint height)
+    public override void Resize(uint width, uint height)
     {
+        DestroyOutputTexture();
     }
 
-    public void Dispose()
+    protected override void Destroy()
     {
-        computePipeline.Dispose();
-        constantBuffer.Dispose();
-        outputTexture.Dispose();
-        inputTexture.Dispose();
+        DestroyOutputTexture();
+
+        pipeline?.Dispose();
+        constantBuffer?.Dispose();
+    }
+
+    private void DestroyOutputTexture()
+    {
+        outputTexture?.Dispose();
+        outputTexture = null;
     }
 }
 
-[StructLayout(LayoutKind.Explicit, Size = 256)]
+[StructLayout(LayoutKind.Explicit, Size = 32)]
 file struct Constants
 {
     [FieldOffset(0)]
@@ -88,7 +99,7 @@ file struct Constants
     public uint Height;
 
     [FieldOffset(8)]
-    public ResourceHandle Input;
+    public float Time;
 
     [FieldOffset(16)]
     public ResourceHandle Output;

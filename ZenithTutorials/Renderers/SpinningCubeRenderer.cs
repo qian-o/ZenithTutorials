@@ -1,38 +1,20 @@
 ﻿namespace ZenithTutorials.Renderers;
 
-internal unsafe sealed class SpinningCubeRenderer : IRenderer
+internal unsafe class SpinningCubeRenderer : Renderer
 {
     private readonly Buffer vertexBuffer;
     private readonly Buffer indexBuffer;
     private readonly Buffer constantBuffer;
     private readonly GraphicsPipeline pipeline;
+    private readonly uint indexCount;
 
     private Texture? depthTexture;
-    private float rotationAngle;
+    private float elapsedSeconds = 0.55f;
 
     public SpinningCubeRenderer()
     {
-        Vertex[] vertices =
-        [
-            new(new(-0.5f, -0.5f,  0.5f), new(1.0f, 0.0f, 0.0f, 1.0f)),
-            new(new( 0.5f, -0.5f,  0.5f), new(0.0f, 1.0f, 0.0f, 1.0f)),
-            new(new( 0.5f,  0.5f,  0.5f), new(0.0f, 0.0f, 1.0f, 1.0f)),
-            new(new(-0.5f,  0.5f,  0.5f), new(1.0f, 1.0f, 0.0f, 1.0f)),
-            new(new(-0.5f, -0.5f, -0.5f), new(1.0f, 0.0f, 1.0f, 1.0f)),
-            new(new( 0.5f, -0.5f, -0.5f), new(0.0f, 1.0f, 1.0f, 1.0f)),
-            new(new( 0.5f,  0.5f, -0.5f), new(1.0f, 1.0f, 1.0f, 1.0f)),
-            new(new(-0.5f,  0.5f, -0.5f), new(0.5f, 0.5f, 0.5f, 1.0f))
-        ];
-
-        uint[] indices =
-        [
-            0, 1, 2, 0, 2, 3,
-            5, 4, 7, 5, 7, 6,
-            4, 0, 3, 4, 3, 7,
-            1, 5, 6, 1, 6, 2,
-            3, 2, 6, 3, 6, 7,
-            4, 5, 1, 4, 1, 0
-        ];
+        (GeometryHelper.BoxVertex[] vertices, uint[] indices) = GeometryHelper.CreateRoundedBox(8, new(0.62f), 0.072f);
+        indexCount = (uint)indices.Length;
 
         vertexBuffer = App.LoadBuffer(vertices, BufferUsages.Vertex);
         indexBuffer = App.LoadBuffer(indices, BufferUsages.Index);
@@ -40,7 +22,7 @@ internal unsafe sealed class SpinningCubeRenderer : IRenderer
 
         InputLayout inputLayout = new();
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Position });
-        inputLayout.Add(new() { Format = ElementFormat.Float4, Semantic = ElementSemantic.Color });
+        inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Normal });
 
         using Shader vertexShader = App.LoadShader("SpinningCube.slang", "VSMain");
         using Shader fragmentShader = App.LoadShader("SpinningCube.slang", "FSMain");
@@ -68,15 +50,18 @@ internal unsafe sealed class SpinningCubeRenderer : IRenderer
         Update(0.0);
     }
 
-    public void Update(double deltaTime)
+    public override void Update(double deltaSeconds)
     {
-        rotationAngle += (float)deltaTime;
+        elapsedSeconds += (float)deltaSeconds;
+
+        Vector3 cameraPosition = new(0.0f, 1.05f, 2.65f);
 
         Constants constants = new()
         {
-            Model = Matrix4x4.CreateRotationY(rotationAngle) * Matrix4x4.CreateRotationX(rotationAngle * 0.5f),
-            View = Matrix4x4.CreateLookAt(new(0.0f, 0.0f, 3.0f), Vector3.Zero, Vector3.UnitY),
-            Projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), (float)App.Width / App.Height, 0.1f, 100.0f)
+            Model = Matrix4x4.CreateRotationY(elapsedSeconds * 0.85f) * Matrix4x4.CreateRotationX(elapsedSeconds * 0.45f),
+            View = Matrix4x4.CreateLookAt(cameraPosition, Vector3.Zero, Vector3.UnitY),
+            Projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), App.AspectRatio, 0.1f, 100.0f),
+            CameraPosition = cameraPosition
         };
 
         constantBuffer.Upload(0, new()
@@ -86,7 +71,7 @@ internal unsafe sealed class SpinningCubeRenderer : IRenderer
         });
     }
 
-    public void Render(CommandBuffer commandBuffer, Texture drawable)
+    public override void Render(CommandBuffer commandBuffer, Texture drawable)
     {
         if (depthTexture is null)
         {
@@ -95,44 +80,41 @@ internal unsafe sealed class SpinningCubeRenderer : IRenderer
             commandBuffer.Transition(depthTexture, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
         }
 
-        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, new(0.04f, 0.055f, 0.075f, 1.0f))], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
         commandBuffer.SetIndexBuffer(indexBuffer, 0, IndexFormat.UInt32);
         commandBuffer.SetConstantBuffer(constantBuffer, 0);
 
-        commandBuffer.DrawIndexed(36, 1, 0, 0, 0);
+        commandBuffer.DrawIndexed(indexCount, 1, 0, 0, 0);
 
         commandBuffer.EndRenderPass();
     }
 
-    public void Resize(uint width, uint height)
+    public override void Resize(uint width, uint height)
+    {
+        DestroyDepthTexture();
+    }
+
+    protected override void Destroy()
+    {
+        DestroyDepthTexture();
+
+        pipeline?.Dispose();
+        constantBuffer?.Dispose();
+        indexBuffer?.Dispose();
+        vertexBuffer?.Dispose();
+    }
+
+    private void DestroyDepthTexture()
     {
         depthTexture?.Dispose();
         depthTexture = null;
     }
-
-    public void Dispose()
-    {
-        depthTexture?.Dispose();
-
-        pipeline.Dispose();
-        constantBuffer.Dispose();
-        indexBuffer.Dispose();
-        vertexBuffer.Dispose();
-    }
 }
 
-[StructLayout(LayoutKind.Sequential)]
-file struct Vertex(Vector3 position, Vector4 color)
-{
-    public Vector3 Position = position;
-
-    public Vector4 Color = color;
-}
-
-[StructLayout(LayoutKind.Explicit, Size = 192)]
+[StructLayout(LayoutKind.Explicit, Size = 208)]
 file struct Constants
 {
     [FieldOffset(0)]
@@ -143,4 +125,7 @@ file struct Constants
 
     [FieldOffset(128)]
     public Matrix4x4 Projection;
+
+    [FieldOffset(192)]
+    public Vector3 CameraPosition;
 }

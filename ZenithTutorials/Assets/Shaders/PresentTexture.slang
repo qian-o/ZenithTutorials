@@ -1,4 +1,11 @@
-﻿struct Constants
+struct FSInput
+{
+    float4 Position : SV_POSITION;
+
+    float2 TexCoord : TEXCOORD0;
+};
+
+struct Constants
 {
     DescriptorHandle<Texture2D> Image;
 
@@ -7,19 +14,12 @@
 
 ConstantBuffer<Constants> constants;
 
-struct VSOutput
-{
-    float4 Position : SV_POSITION;
-
-    float2 TexCoord : TEXCOORD0;
-};
-
 [shader("vertex")]
-VSOutput VSMain(uint vertexID: SV_VertexID)
+FSInput VSMain(uint vertexId : SV_VertexID)
 {
-    float2 texCoord = float2((vertexID << 1) & 2, vertexID & 2);
+    float2 texCoord = float2((vertexId << 1) & 2, vertexId & 2);
 
-    VSOutput output;
+    FSInput output;
     output.Position = float4(texCoord * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
     output.TexCoord = texCoord;
 
@@ -27,7 +27,7 @@ VSOutput VSMain(uint vertexID: SV_VertexID)
 }
 
 [shader("fragment")]
-float4 FSMain(VSOutput input) : SV_TARGET
+float4 FSMain(FSInput input) : SV_TARGET
 {
     return constants.Image.Sample(constants.Sampler, input.TexCoord);
 }

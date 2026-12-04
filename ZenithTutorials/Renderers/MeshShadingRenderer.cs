@@ -1,6 +1,6 @@
 ﻿namespace ZenithTutorials.Renderers;
 
-internal unsafe class MeshShadingRenderer : IRenderer
+internal unsafe class MeshShadingRenderer : Renderer
 {
     private readonly Buffer vertexBuffer;
     private readonly Buffer triangleBuffer;
@@ -8,7 +8,7 @@ internal unsafe class MeshShadingRenderer : IRenderer
     private readonly MeshShadingPipeline pipeline;
 
     private Texture? depthTexture;
-    private float totalTime;
+    private float elapsedSeconds;
 
     public MeshShadingRenderer()
     {
@@ -17,93 +17,10 @@ internal unsafe class MeshShadingRenderer : IRenderer
             throw new PlatformNotSupportedException("Mesh Shading is not supported by the selected device.");
         }
 
-        const int longitudeSegments = 12;
-        const int latitudeSegments = 6;
-        const float radius = 0.5f;
+        (GeometryHelper.SphereVertex[] sphereVertices, GeometryHelper.SphereTriangle[] faceTriangles) = GeometryHelper.CreateSphereMeshlets(6, 0.44f);
 
-        List<Vertex> sphereVertices = [];
-        List<Triangle> sphereTriangles = [];
-
-        sphereVertices.Add(new()
-        {
-            Position = new(0.0f, radius, 0.0f),
-            Normal = Vector3.UnitY
-        });
-
-        for (int latitude = 1; latitude < latitudeSegments; latitude++)
-        {
-            float phi = MathF.PI * latitude / latitudeSegments;
-            float sinPhi = MathF.Sin(phi);
-            float cosPhi = MathF.Cos(phi);
-
-            for (int longitude = 0; longitude < longitudeSegments; longitude++)
-            {
-                float theta = 2.0f * MathF.PI * longitude / longitudeSegments;
-                Vector3 normal = new(sinPhi * MathF.Cos(theta), cosPhi, sinPhi * MathF.Sin(theta));
-                sphereVertices.Add(new()
-                {
-                    Position = normal * radius,
-                    Normal = normal
-                });
-            }
-        }
-
-        sphereVertices.Add(new()
-        {
-            Position = new(0.0f, -radius, 0.0f),
-            Normal = -Vector3.UnitY
-        });
-
-        for (int longitude = 0; longitude < longitudeSegments; longitude++)
-        {
-            uint next = (uint)((longitude + 1) % longitudeSegments);
-            sphereTriangles.Add(new()
-            {
-                Index0 = 0,
-                Index1 = (uint)(1 + longitude),
-                Index2 = 1 + next
-            });
-        }
-
-        for (int latitude = 0; latitude < latitudeSegments - 2; latitude++)
-        {
-            for (int longitude = 0; longitude < longitudeSegments; longitude++)
-            {
-                uint next = (uint)((longitude + 1) % longitudeSegments);
-                uint topLeft = (uint)(1 + (latitude * longitudeSegments) + longitude);
-                uint topRight = (uint)(1 + (latitude * longitudeSegments)) + next;
-                uint bottomLeft = (uint)(1 + ((latitude + 1) * longitudeSegments) + longitude);
-                uint bottomRight = (uint)(1 + ((latitude + 1) * longitudeSegments)) + next;
-                sphereTriangles.Add(new()
-                {
-                    Index0 = topLeft,
-                    Index1 = bottomLeft,
-                    Index2 = topRight
-                });
-                sphereTriangles.Add(new()
-                {
-                    Index0 = topRight,
-                    Index1 = bottomLeft,
-                    Index2 = bottomRight
-                });
-            }
-        }
-
-        uint bottomPole = (uint)(sphereVertices.Count - 1);
-        uint lastRing = 1 + ((latitudeSegments - 2) * longitudeSegments);
-        for (int longitude = 0; longitude < longitudeSegments; longitude++)
-        {
-            uint next = (uint)((longitude + 1) % longitudeSegments);
-            sphereTriangles.Add(new()
-            {
-                Index0 = bottomPole,
-                Index1 = lastRing + next,
-                Index2 = lastRing + (uint)longitude
-            });
-        }
-
-        vertexBuffer = App.LoadBuffer([.. sphereVertices], BufferUsages.StorageReadOnly);
-        triangleBuffer = App.LoadBuffer([.. sphereTriangles], BufferUsages.StorageReadOnly);
+        vertexBuffer = App.LoadBuffer(sphereVertices, BufferUsages.StorageReadOnly);
+        triangleBuffer = App.LoadBuffer(faceTriangles, BufferUsages.StorageReadOnly);
         constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
 
         using Shader taskShader = App.LoadShader("MeshShading.slang", "ASMain");
@@ -133,22 +50,22 @@ internal unsafe class MeshShadingRenderer : IRenderer
         Update(0.0);
     }
 
-    public void Update(double deltaTime)
+    public override void Update(double deltaSeconds)
     {
-        totalTime += (float)deltaTime;
+        elapsedSeconds += (float)deltaSeconds;
 
-        float angle = totalTime * 0.3f;
-        Vector3 cameraPosition = new(35.0f * MathF.Sin(angle), 20.0f * MathF.Sin(totalTime * 0.2f), 35.0f * MathF.Cos(angle));
+        float angle = elapsedSeconds * 0.28f;
+        Vector3 cameraPosition = new(34.0f * MathF.Sin(angle), 18.0f * MathF.Sin(elapsedSeconds * 0.2f), 34.0f * MathF.Cos(angle));
 
         Matrix4x4 view = Matrix4x4.CreateLookAt(cameraPosition, Vector3.Zero, Vector3.UnitY);
-        Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), (float)App.Width / App.Height, 0.1f, 200.0f);
+        Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), App.AspectRatio, 0.1f, 200.0f);
         Matrix4x4 viewProjection = view * projection;
 
         Constants constants = new()
         {
             ViewProjection = viewProjection,
             FrustumPlanes = new(viewProjection),
-            LightDirection = -Vector3.Normalize(cameraPosition),
+            CameraPosition = cameraPosition,
             Vertices = vertexBuffer.StorageReadOnlyHandle,
             Triangles = triangleBuffer.StorageReadOnlyHandle
         };
@@ -160,7 +77,7 @@ internal unsafe class MeshShadingRenderer : IRenderer
         });
     }
 
-    public void Render(CommandBuffer commandBuffer, Texture drawable)
+    public override void Render(CommandBuffer commandBuffer, Texture drawable)
     {
         if (depthTexture is null)
         {
@@ -169,7 +86,7 @@ internal unsafe class MeshShadingRenderer : IRenderer
             commandBuffer.Transition(depthTexture, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
         }
 
-        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, new(0.05f, 0.05f, 0.08f, 1.0f))], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetConstantBuffer(constantBuffer, 0);
@@ -179,44 +96,26 @@ internal unsafe class MeshShadingRenderer : IRenderer
         commandBuffer.EndRenderPass();
     }
 
-    public void Resize(uint width, uint height)
+    public override void Resize(uint width, uint height)
+    {
+        DestroyDepthTexture();
+    }
+
+    protected override void Destroy()
+    {
+        DestroyDepthTexture();
+
+        pipeline?.Dispose();
+        constantBuffer?.Dispose();
+        triangleBuffer?.Dispose();
+        vertexBuffer?.Dispose();
+    }
+
+    private void DestroyDepthTexture()
     {
         depthTexture?.Dispose();
         depthTexture = null;
     }
-
-    public void Dispose()
-    {
-        depthTexture?.Dispose();
-
-        pipeline.Dispose();
-        constantBuffer.Dispose();
-        triangleBuffer.Dispose();
-        vertexBuffer.Dispose();
-    }
-}
-
-[StructLayout(LayoutKind.Explicit, Size = 32)]
-file struct Vertex
-{
-    [FieldOffset(0)]
-    public Vector3 Position;
-
-    [FieldOffset(16)]
-    public Vector3 Normal;
-}
-
-[StructLayout(LayoutKind.Explicit, Size = 16)]
-file struct Triangle
-{
-    [FieldOffset(0)]
-    public uint Index0;
-
-    [FieldOffset(4)]
-    public uint Index1;
-
-    [FieldOffset(8)]
-    public uint Index2;
 }
 
 [InlineArray(6)]
@@ -241,7 +140,7 @@ file struct FrustumPlanes
     }
 }
 
-[StructLayout(LayoutKind.Explicit, Size = 256)]
+[StructLayout(LayoutKind.Explicit, Size = 208)]
 file struct Constants
 {
     [FieldOffset(0)]
@@ -251,7 +150,7 @@ file struct Constants
     public FrustumPlanes FrustumPlanes;
 
     [FieldOffset(160)]
-    public Vector3 LightDirection;
+    public Vector3 CameraPosition;
 
     [FieldOffset(176)]
     public ResourceHandle Vertices;

@@ -1,6 +1,6 @@
 ﻿namespace ZenithTutorials;
 
-internal unsafe sealed class TexturePresenter : IDisposable
+internal unsafe class TexturePresenter : DisposableObject
 {
     private readonly Sampler sampler;
     private readonly Buffer constantBuffer;
@@ -53,7 +53,7 @@ internal unsafe sealed class TexturePresenter : IDisposable
             SizeInBytes = (uint)sizeof(Constants)
         });
 
-        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, new(0.04f, 0.055f, 0.075f, 1.0f))], null);
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], null);
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetViewports([new() { X = x, Y = y, Width = width, Height = height, MaxDepth = 1.0f }]);
@@ -65,11 +65,11 @@ internal unsafe sealed class TexturePresenter : IDisposable
         commandBuffer.EndRenderPass();
     }
 
-    public void Dispose()
+    protected override void Destroy()
     {
-        pipeline.Dispose();
-        constantBuffer.Dispose();
-        sampler.Dispose();
+        pipeline?.Dispose();
+        constantBuffer?.Dispose();
+        sampler?.Dispose();
     }
 }
 
