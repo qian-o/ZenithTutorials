@@ -1,4 +1,6 @@
-﻿namespace ZenithTutorials;
+﻿using System.Runtime.InteropServices;
+
+namespace ZenithTutorials.Helpers;
 
 internal static partial class CocoaHelper
 {
@@ -14,10 +16,10 @@ internal static partial class CocoaHelper
     private static partial nint Send(nint receiver, nint selector);
 
     [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
-    private static partial nint Send(nint receiver, nint selector, [MarshalAs(UnmanagedType.I1)] bool value);
+    private static partial nint Send(nint receiver, nint selector, [MarshalAs(UnmanagedType.I1)] bool arg);
 
     [LibraryImport(LibObjC, EntryPoint = "objc_msgSend")]
-    private static partial nint Send(nint receiver, nint selector, nint value);
+    private static partial nint Send(nint receiver, nint selector, nint arg);
 
     public static nint CreateLayer(nint cocoa)
     {

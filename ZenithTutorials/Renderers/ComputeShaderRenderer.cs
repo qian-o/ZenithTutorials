@@ -1,51 +1,46 @@
-﻿namespace ZenithTutorials.Renderers;
+﻿using System.Runtime.InteropServices;
+using Zenith.NET;
+using Zenith.NET.Extensions.Upscaling;
+using Buffer = Zenith.NET.Buffer;
+
+namespace ZenithTutorials.Renderers;
 
 internal unsafe class ComputeShaderRenderer : Renderer
 {
     private readonly Buffer constantBuffer;
     private readonly ComputePipeline pipeline;
 
-    private Texture? outputTexture;
+    private uint width;
+    private uint height;
+    private Texture outputTexture = null!;
     private float elapsedSeconds;
 
     public ComputeShaderRenderer()
     {
-        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
+        constantBuffer = App.CreateConstantBuffer<Constants>();
 
-        using Shader computeShader = App.LoadShader("ComputeShader.slang", "CSMain");
+        using Shader computeShader = App.LoadShader("ComputeShader.slang", "MainCS");
 
         pipeline = App.Context.CreateComputePipeline(new() { ComputeShader = computeShader });
+
+        Resize(App.PhysicalWidth, App.PhysicalHeight);
     }
+
+    public override Texture Output => outputTexture;
 
     public override void Update(double deltaSeconds)
     {
         elapsedSeconds += (float)deltaSeconds;
     }
 
-    public override void Render(CommandBuffer commandBuffer, Texture drawable)
+    public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
     {
-        bool isFirstFrame = outputTexture is null;
-
-        if (outputTexture is null)
-        {
-            outputTexture = App.Context.CreateTexture(new()
-            {
-                Type = TextureType.Texture2D,
-                Format = PixelFormat.R16G16B16A16Float,
-                Width = App.Width,
-                Height = App.Height,
-                Depth = 1,
-                MipLevels = 1,
-                ArrayLayers = 1,
-                SampleCount = SampleCount.Count1,
-                Usages = TextureUsages.Sampled | TextureUsages.Storage
-            });
-        }
+        commandBuffer.BeginDebugEvent("Compute Shader");
 
         Constants constants = new()
         {
-            Width = App.Width,
-            Height = App.Height,
+            Width = width,
+            Height = height,
             Time = elapsedSeconds,
             Output = outputTexture.StorageHandle
         };
@@ -58,34 +53,56 @@ internal unsafe class ComputeShaderRenderer : Renderer
 
         ThreadGroup group = pipeline.Desc.ComputeShader.Desc.ThreadGroup;
 
-        commandBuffer.Transition(outputTexture, default, isFirstFrame ? TextureLayout.Undefined : TextureLayout.Sampled, TextureLayout.Storage);
+        commandBuffer.Transition(outputTexture, default, TextureLayout.Undefined, TextureLayout.Storage);
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetConstantBuffer(constantBuffer, 0);
-        commandBuffer.Dispatch((App.Width + group.X - 1) / group.X, (App.Height + group.Y - 1) / group.Y, 1);
+        commandBuffer.Dispatch((width + group.X - 1) / group.X, (height + group.Y - 1) / group.Y, 1);
 
         commandBuffer.Transition(outputTexture, default, TextureLayout.Storage, TextureLayout.Sampled);
 
-        App.PresentTexture(commandBuffer, drawable, outputTexture, true);
+        commandBuffer.EndDebugEvent();
+
+        return null;
     }
 
-    public override void Resize(uint width, uint height)
+    public override void Resize(uint targetWidth, uint targetHeight)
     {
-        DestroyOutputTexture();
+        if (width == targetWidth && height == targetHeight)
+        {
+            return;
+        }
+
+        DestroyResources();
+        CreateResources(targetWidth, targetHeight);
     }
 
     protected override void Destroy()
     {
-        DestroyOutputTexture();
+        DestroyResources();
 
         pipeline?.Dispose();
         constantBuffer?.Dispose();
     }
 
-    private void DestroyOutputTexture()
+    private void CreateResources(uint targetWidth, uint targetHeight)
+    {
+        width = targetWidth;
+        height = targetHeight;
+
+        outputTexture = App.Context.CreateTexture(TextureDesc.Texture2D(PixelFormat.R16G16B16A16Float, targetWidth, targetHeight, 1, SampleCount.Count1) with
+        {
+            Usages = TextureUsages.Sampled | TextureUsages.Storage
+        });
+    }
+
+    private void DestroyResources()
     {
         outputTexture?.Dispose();
-        outputTexture = null;
+        outputTexture = null!;
+
+        width = 0;
+        height = 0;
     }
 }
 

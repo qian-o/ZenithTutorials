@@ -1,4 +1,11 @@
-﻿namespace ZenithTutorials.Renderers;
+﻿using System.Numerics;
+using System.Runtime.InteropServices;
+using Zenith.NET;
+using Zenith.NET.Extensions.Upscaling;
+using ZenithTutorials.Helpers;
+using Buffer = Zenith.NET.Buffer;
+
+namespace ZenithTutorials.Renderers;
 
 internal unsafe class IndirectDrawingRenderer : Renderer
 {
@@ -12,8 +19,10 @@ internal unsafe class IndirectDrawingRenderer : Renderer
     private readonly Buffer constantBuffer;
     private readonly GraphicsPipeline pipeline;
 
-    private Texture? depthTexture;
-    private float elapsedSeconds;
+    private uint width;
+    private uint height;
+    private Texture depthStencil = null!;
+    private float elapsedSeconds = 0.4f;
 
     public IndirectDrawingRenderer()
     {
@@ -25,18 +34,24 @@ internal unsafe class IndirectDrawingRenderer : Renderer
             InstanceCount = GridSize * GridSize
         };
 
-        vertexBuffer = App.LoadBuffer(vertices, BufferUsages.Vertex);
-        indexBuffer = App.LoadBuffer(indices, BufferUsages.Index);
-        indirectBuffer = App.LoadBuffer([arguments], BufferUsages.Indirect);
-        instanceBuffer = App.LoadBuffer(instances, BufferUsages.StorageReadOnly);
-        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
+        vertexBuffer = App.CreateBuffer<GeometryHelper.BoxVertex>(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
+        indirectBuffer = App.CreateBuffer<IndirectDrawIndexedArgs>([arguments], BufferUsages.Indirect);
+        instanceBuffer = App.Context.CreateBuffer(new()
+        {
+            SizeInBytes = (uint)(sizeof(Instance) * instances.Length),
+            StrideInBytes = (uint)sizeof(Instance),
+            Usages = BufferUsages.StorageReadOnly,
+            Residency = MemoryResidency.CpuWriteOnly
+        });
+        constantBuffer = App.CreateConstantBuffer<Constants>();
 
         InputLayout inputLayout = new();
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Position });
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Normal });
 
-        using Shader vertexShader = App.LoadShader("IndirectDrawing.slang", "VSMain");
-        using Shader fragmentShader = App.LoadShader("IndirectDrawing.slang", "FSMain");
+        using Shader vertexShader = App.LoadShader("IndirectDrawing.slang", "MainVS");
+        using Shader fragmentShader = App.LoadShader("IndirectDrawing.slang", "MainFS");
 
         pipeline = App.Context.CreateGraphicsPipeline(new()
         {
@@ -47,7 +62,7 @@ internal unsafe class IndirectDrawingRenderer : Renderer
             AttachmentFormats = new()
             {
                 ColorFormats = [App.ColorFormat],
-                DepthStencilFormat = PixelFormat.D32FloatS8UInt,
+                DepthStencilFormat = PixelFormat.D32Float,
                 SampleCount = SampleCount.Count1
             },
             RenderState = new()
@@ -58,17 +73,21 @@ internal unsafe class IndirectDrawingRenderer : Renderer
             }
         });
 
-        Resize(App.Width, App.Height);
-        Update(0.0);
+        Resize(App.PhysicalWidth, App.PhysicalHeight);
     }
 
     public override void Update(double deltaSeconds)
     {
         elapsedSeconds += (float)deltaSeconds;
+    }
 
-        Vector3 lowColor = new(0.025f, 0.075f, 0.34f);
-        Vector3 midColor = new(0.025f, 0.38f, 0.68f);
-        Vector3 highColor = new(0.86f, 0.28f, 0.10f);
+    public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
+    {
+        commandBuffer.BeginDebugEvent("Indirect Drawing");
+
+        Vector3 lowColor = new(0.03f, 0.12f, 0.48f);
+        Vector3 midColor = new(0.02f, 0.52f, 0.66f);
+        Vector3 highColor = new(0.90f, 0.46f, 0.08f);
 
         fixed (Instance* pointer = instances)
         {
@@ -82,9 +101,7 @@ internal unsafe class IndirectDrawingRenderer : Renderer
                 float wave = MathF.Sin((radialDist * 0.85f) - (elapsedSeconds * 2.1f));
                 float heightFactor = (wave * 0.5f) + 0.5f;
 
-                Vector3 color = heightFactor < 0.5f
-                                    ? Vector3.Lerp(lowColor, midColor, heightFactor * 2.0f)
-                                    : Vector3.Lerp(midColor, highColor, (heightFactor - 0.5f) * 2.0f);
+                Vector3 color = heightFactor < 0.5f ? Vector3.Lerp(lowColor, midColor, heightFactor * 2.0f) : Vector3.Lerp(midColor, highColor, (heightFactor - 0.5f) * 2.0f);
 
                 pointer[i] = new()
                 {
@@ -99,37 +116,11 @@ internal unsafe class IndirectDrawingRenderer : Renderer
                 SizeInBytes = (uint)(sizeof(Instance) * instances.Length)
             });
         }
-    }
 
-    public override void Render(CommandBuffer commandBuffer, Texture drawable)
-    {
-        if (depthTexture is null)
-        {
-            depthTexture = App.Context.CreateTexture(TextureDesc.DepthStencilAttachment(PixelFormat.D32FloatS8UInt, App.Width, App.Height, SampleCount.Count1));
-
-            commandBuffer.Transition(depthTexture, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
-        }
-
-        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
-
-        commandBuffer.SetPipeline(pipeline);
-        commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
-        commandBuffer.SetIndexBuffer(indexBuffer, 0, IndexFormat.UInt32);
-        commandBuffer.SetConstantBuffer(constantBuffer, 0);
-
-        commandBuffer.DrawIndexedIndirect(indirectBuffer, 0, 1);
-
-        commandBuffer.EndRenderPass();
-    }
-
-    public override void Resize(uint width, uint height)
-    {
-        DestroyDepthTexture();
-
-        Vector3 cameraPosition = new(7.2f, 6.4f, 7.2f);
-        float aspectRatio = height > 0 ? (float)width / height : 1.0f;
+        float cameraAngle = 0.78f + (elapsedSeconds * 0.16f);
+        Vector3 cameraPosition = new(9.8f * MathF.Cos(cameraAngle), 6.5f, 9.8f * MathF.Sin(cameraAngle));
         Matrix4x4 view = Matrix4x4.CreateLookAt(cameraPosition, new(0.0f, -0.15f, 0.0f), Vector3.UnitY);
-        Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(42.0f), aspectRatio, 0.1f, 100.0f);
+        Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(42.0f), App.AspectRatio, 0.1f, 100.0f);
 
         Constants constants = new()
         {
@@ -143,11 +134,38 @@ internal unsafe class IndirectDrawingRenderer : Renderer
             Pointer = (nint)(&constants),
             SizeInBytes = (uint)sizeof(Constants)
         });
+
+        commandBuffer.Transition(depthStencil, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
+
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], DepthStencilAttachment.Clear(depthStencil, 1.0f, 0));
+
+        commandBuffer.SetPipeline(pipeline);
+        commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
+        commandBuffer.SetIndexBuffer(indexBuffer, 0, IndexFormat.UInt32);
+        commandBuffer.SetConstantBuffer(constantBuffer, 0);
+
+        commandBuffer.DrawIndexedIndirect(indirectBuffer, 0, 1);
+
+        commandBuffer.EndRenderPass();
+        commandBuffer.EndDebugEvent();
+
+        return null;
+    }
+
+    public override void Resize(uint targetWidth, uint targetHeight)
+    {
+        if (width == targetWidth && height == targetHeight)
+        {
+            return;
+        }
+
+        DestroyResources();
+        CreateResources(targetWidth, targetHeight);
     }
 
     protected override void Destroy()
     {
-        DestroyDepthTexture();
+        DestroyResources();
 
         pipeline?.Dispose();
         constantBuffer?.Dispose();
@@ -157,10 +175,21 @@ internal unsafe class IndirectDrawingRenderer : Renderer
         vertexBuffer?.Dispose();
     }
 
-    private void DestroyDepthTexture()
+    private void CreateResources(uint targetWidth, uint targetHeight)
     {
-        depthTexture?.Dispose();
-        depthTexture = null;
+        width = targetWidth;
+        height = targetHeight;
+
+        depthStencil = App.Context.CreateTexture(TextureDesc.DepthStencilAttachment(PixelFormat.D32Float, targetWidth, targetHeight, SampleCount.Count1));
+    }
+
+    private void DestroyResources()
+    {
+        depthStencil?.Dispose();
+        depthStencil = null!;
+
+        width = 0;
+        height = 0;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 80)]

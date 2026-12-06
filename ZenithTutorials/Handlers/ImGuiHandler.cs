@@ -1,27 +1,34 @@
-﻿using Hexa.NET.ImGui;
+﻿using System.Numerics;
+using Hexa.NET.ImGui;
 using Silk.NET.Input;
+using Zenith.NET;
 using Zenith.NET.Extensions.ImGui;
 
-namespace ZenithTutorials;
+namespace ZenithTutorials.Handlers;
 
-internal unsafe class ImGuiController : DisposableObject, IImGuiPlatform
+internal unsafe class ImGuiHandler : DisposableObject, IImGuiPlatform
 {
     private readonly IMouse? mouse;
     private readonly IKeyboard? keyboard;
 
-    public ImGuiController(IInputContext input)
+    public ImGuiHandler(IInputContext input)
     {
-        mouse = input.Mice.Count > 0 ? input.Mice[0] : null;
-        keyboard = input.Keyboards.Count > 0 ? input.Keyboards[0] : null;
+        if (input.Mice.Count > 0)
+        {
+            mouse = input.Mice[0];
+            mouse.MouseDown += OnMouseDown;
+            mouse.MouseUp += OnMouseUp;
+            mouse.MouseMove += OnMouseMove;
+            mouse.Scroll += OnMouseScroll;
+        }
 
-        mouse?.MouseDown += OnMouseDown;
-        mouse?.MouseUp += OnMouseUp;
-        mouse?.MouseMove += OnMouseMove;
-        mouse?.Scroll += OnMouseScroll;
-
-        keyboard?.KeyDown += OnKeyDown;
-        keyboard?.KeyUp += OnKeyUp;
-        keyboard?.KeyChar += OnKeyChar;
+        if (input.Keyboards.Count > 0)
+        {
+            keyboard = input.Keyboards[0];
+            keyboard.KeyDown += OnKeyDown;
+            keyboard.KeyUp += OnKeyUp;
+            keyboard.KeyChar += OnKeyChar;
+        }
     }
 
     public string ClipboardText
@@ -34,10 +41,28 @@ internal unsafe class ImGuiController : DisposableObject, IImGuiPlatform
 
     public void Initialize(ImGuiIOPtr io)
     {
+        string fontPath;
+
+        if (OperatingSystem.IsWindows())
+        {
+            fontPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf");
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            fontPath = "/System/Library/Fonts/SFNS.ttf";
+        }
+        else
+        {
+            fontPath = "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf";
+        }
+
+        if (File.Exists(fontPath))
+        {
+            io.Fonts.AddFontFromFileTTF(fontPath, 15.0f);
+        }
+
         io.IniFilename = null;
         io.LogFilename = null;
-
-        ApplyStyle();
     }
 
     public void SetCursor(ImGuiMouseCursor cursor)
@@ -91,7 +116,7 @@ internal unsafe class ImGuiController : DisposableObject, IImGuiPlatform
 
     private void OnMouseMove(IMouse mouse, Vector2 position)
     {
-        Input?.Invoke(this, new(ImGuiInput.MouseMove) { Position = position });
+        Input?.Invoke(this, new(ImGuiInput.MouseMove) { Position = App.ToLogicalPosition(position) });
     }
 
     private void OnMouseScroll(IMouse mouse, ScrollWheel offset)
@@ -101,14 +126,14 @@ internal unsafe class ImGuiController : DisposableObject, IImGuiPlatform
 
     private void OnKeyDown(IKeyboard keyboard, Key key, int scanCode)
     {
-        Input?.Invoke(this, new(ImGuiInput.KeyDown) { Key = TranslateKey(key) });
-        Input?.Invoke(this, new(ImGuiInput.KeyDown) { Key = TranslateModifier(key) });
+        Input?.Invoke(this, new(ImGuiInput.KeyDown) { Key = TranslateInputKeyToImGuiKey(key) });
+        Input?.Invoke(this, new(ImGuiInput.KeyDown) { Key = TranslateInputKeyToImGuiModifier(key) });
     }
 
     private void OnKeyUp(IKeyboard keyboard, Key key, int scanCode)
     {
-        Input?.Invoke(this, new(ImGuiInput.KeyUp) { Key = TranslateKey(key) });
-        Input?.Invoke(this, new(ImGuiInput.KeyUp) { Key = TranslateModifier(key) });
+        Input?.Invoke(this, new(ImGuiInput.KeyUp) { Key = TranslateInputKeyToImGuiKey(key) });
+        Input?.Invoke(this, new(ImGuiInput.KeyUp) { Key = TranslateInputKeyToImGuiModifier(key) });
     }
 
     private void OnKeyChar(IKeyboard keyboard, char c)
@@ -116,40 +141,7 @@ internal unsafe class ImGuiController : DisposableObject, IImGuiPlatform
         Input?.Invoke(this, new(ImGuiInput.TextInput) { Character = c });
     }
 
-    private static void ApplyStyle()
-    {
-        ImGuiStylePtr style = ImGui.GetStyle();
-        style.WindowRounding = 7.0f;
-        style.ChildRounding = 5.0f;
-        style.FrameRounding = 4.0f;
-        style.PopupRounding = 5.0f;
-        style.ScrollbarRounding = 4.0f;
-        style.GrabRounding = 3.0f;
-        style.WindowBorderSize = 1.0f;
-        style.FramePadding = new(8.0f, 4.0f);
-        style.ItemSpacing = new(8.0f, 6.0f);
-
-        style.Colors[(int)ImGuiCol.WindowBg] = new(0.07f, 0.09f, 0.13f, 0.94f);
-        style.Colors[(int)ImGuiCol.PopupBg] = new(0.08f, 0.105f, 0.15f, 0.96f);
-        style.Colors[(int)ImGuiCol.Border] = new(0.24f, 0.32f, 0.45f, 0.48f);
-        style.Colors[(int)ImGuiCol.TitleBg] = new(0.09f, 0.12f, 0.18f, 1.0f);
-        style.Colors[(int)ImGuiCol.TitleBgActive] = new(0.13f, 0.19f, 0.29f, 1.0f);
-        style.Colors[(int)ImGuiCol.FrameBg] = new(0.11f, 0.15f, 0.22f, 0.90f);
-        style.Colors[(int)ImGuiCol.FrameBgHovered] = new(0.16f, 0.23f, 0.34f, 0.95f);
-        style.Colors[(int)ImGuiCol.FrameBgActive] = new(0.20f, 0.30f, 0.44f, 1.0f);
-        style.Colors[(int)ImGuiCol.Button] = new(0.15f, 0.24f, 0.38f, 0.90f);
-        style.Colors[(int)ImGuiCol.ButtonHovered] = new(0.21f, 0.34f, 0.54f, 1.0f);
-        style.Colors[(int)ImGuiCol.ButtonActive] = new(0.25f, 0.42f, 0.66f, 1.0f);
-        style.Colors[(int)ImGuiCol.Header] = new(0.16f, 0.26f, 0.42f, 0.78f);
-        style.Colors[(int)ImGuiCol.HeaderHovered] = new(0.22f, 0.36f, 0.58f, 0.92f);
-        style.Colors[(int)ImGuiCol.HeaderActive] = new(0.26f, 0.44f, 0.70f, 1.0f);
-        style.Colors[(int)ImGuiCol.SliderGrab] = new(0.32f, 0.68f, 0.94f, 0.95f);
-        style.Colors[(int)ImGuiCol.SliderGrabActive] = new(0.46f, 0.78f, 0.98f, 1.0f);
-        style.Colors[(int)ImGuiCol.CheckMark] = new(0.38f, 0.76f, 0.98f, 1.0f);
-        style.Colors[(int)ImGuiCol.Separator] = new(0.24f, 0.32f, 0.45f, 0.45f);
-    }
-
-    private static ImGuiKey TranslateKey(Key key)
+    private static ImGuiKey TranslateInputKeyToImGuiKey(Key key)
     {
         if (key >= Key.Number0 && key <= Key.Number9)
         {
@@ -229,7 +221,7 @@ internal unsafe class ImGuiController : DisposableObject, IImGuiPlatform
         };
     }
 
-    private static ImGuiKey TranslateModifier(Key key)
+    private static ImGuiKey TranslateInputKeyToImGuiModifier(Key key)
     {
         return key switch
         {

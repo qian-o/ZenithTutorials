@@ -1,4 +1,4 @@
-static const float Pi = 3.14159265;
+﻿static const float PI = 3.14159265359;
 
 struct VSInput
 {
@@ -7,7 +7,7 @@ struct VSInput
     float3 Normal : NORMAL0;
 };
 
-struct FSInput
+struct VSOutput
 {
     float4 Position : SV_POSITION;
 
@@ -30,8 +30,7 @@ struct Constants
 
     property float3 CameraPosition
     {
-        get
-        {
+        get {
             return CameraPositionAndPadding.xyz;
         }
     }
@@ -69,7 +68,7 @@ float3 EvaluateLight(float3 normal, float3 viewDir, float3 lightDir, float3 ligh
     float a = roughness * roughness;
     float a2 = a * a;
     float denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
-    float d = a2 / max(Pi * denom * denom, 1e-4);
+    float d = a2 / max(PI * denom * denom, 1e-4);
 
     float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
     float gv = ndotv / (ndotv * (1.0 - k) + k);
@@ -78,12 +77,12 @@ float3 EvaluateLight(float3 normal, float3 viewDir, float3 lightDir, float3 ligh
     float3 f0 = lerp(float3(0.05), baseColor, metallic);
     float3 f = f0 + (1.0 - f0) * pow(1.0 - vdoth, 5.0);
     float3 specular = (d * gv * gl * f) / max(4.0 * ndotv * ndotl, 1e-4);
-    float3 diffuse = (1.0 - f) * (1.0 - metallic) * baseColor / Pi;
+    float3 diffuse = (1.0 - f) * (1.0 - metallic) * baseColor / PI;
 
     float coatA = 0.09 * 0.09;
     float coatA2 = coatA * coatA;
     float coatDenom = ndoth * ndoth * (coatA2 - 1.0) + 1.0;
-    float coatD = coatA2 / max(Pi * coatDenom * coatDenom, 1e-4);
+    float coatD = coatA2 / max(PI * coatDenom * coatDenom, 1e-4);
     float coatF = 0.04 + 0.96 * pow(1.0 - vdoth, 5.0);
     float3 clearcoat = float3(coatD * coatF * 0.12);
 
@@ -97,7 +96,7 @@ float RoundedBoxSdf(float2 p, float2 halfSize, float radius)
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-float3 ACESFilm(float3 x)
+float3 AcesFilm(float3 x)
 {
     float3 a = x * (x * 2.51 + 0.03);
     float3 b = x * (x * 2.43 + 0.59) + 0.14;
@@ -106,12 +105,12 @@ float3 ACESFilm(float3 x)
 }
 
 [shader("vertex")]
-FSInput VSMain(VSInput input)
+VSOutput MainVS(VSInput input)
 {
     float4 worldPosition = mul(float4(input.Position, 1.0), constants.Model);
     float4 viewPosition = mul(worldPosition, constants.View);
 
-    FSInput output;
+    VSOutput output;
     output.Position = mul(viewPosition, constants.Projection);
     output.WorldPosition = worldPosition.xyz;
     output.WorldNormal = normalize(mul(input.Normal, (float3x3)constants.Model));
@@ -121,7 +120,7 @@ FSInput VSMain(VSInput input)
 }
 
 [shader("fragment")]
-float4 FSMain(FSInput input) : SV_TARGET
+float4 MainFS(VSOutput input) : SV_TARGET
 {
     float3 normal = normalize(input.WorldNormal);
     float3 viewDir = normalize(constants.CameraPosition - input.WorldPosition);
@@ -136,17 +135,17 @@ float4 FSMain(FSInput input) : SV_TARGET
     if (ap.x >= ap.y && ap.x >= ap.z)
     {
         faceUv = lp.yz / 0.62;
-        panelColor = lp.x >= 0.0 ? float3(0.68, 0.08, 0.13) : float3(0.78, 0.40, 0.06);
+        panelColor = lp.x >= 0.0 ? float3(0.76, 0.08, 0.14) : float3(0.84, 0.44, 0.06);
     }
     else if (ap.y >= ap.z)
     {
         faceUv = lp.xz / 0.62;
-        panelColor = lp.y >= 0.0 ? float3(0.66, 0.70, 0.76) : float3(0.05, 0.45, 0.24);
+        panelColor = lp.y >= 0.0 ? float3(0.06, 0.42, 0.82) : float3(0.05, 0.54, 0.30);
     }
     else
     {
         faceUv = lp.xy / 0.62;
-        panelColor = lp.z >= 0.0 ? float3(0.05, 0.24, 0.68) : float3(0.04, 0.44, 0.56);
+        panelColor = lp.z >= 0.0 ? float3(0.24, 0.16, 0.78) : float3(0.04, 0.56, 0.62);
     }
 
     float sdf = RoundedBoxSdf(faceUv, float2(0.75, 0.75), 0.10);
@@ -154,8 +153,13 @@ float4 FSMain(FSInput input) : SV_TARGET
     float panelMask = 1.0 - smoothstep(-aa, aa, sdf);
     float groove = 1.0 - 0.55 * (1.0 - smoothstep(0.0, 0.022, abs(sdf)));
 
+    float innerSdf = RoundedBoxSdf(faceUv, float2(0.44, 0.44), 0.06);
+    float innerGroove = 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.018, abs(innerSdf)));
+    float innerTint = lerp(0.88, 1.08, 1.0 - smoothstep(-aa, aa, innerSdf));
+    groove *= innerGroove;
+
     float3 frameColor = float3(0.10, 0.12, 0.16);
-    float3 baseColor = lerp(frameColor, panelColor, panelMask) * groove;
+    float3 baseColor = lerp(frameColor, panelColor * innerTint, panelMask) * groove;
     float metallic = lerp(0.88, 0.08, panelMask);
     float roughness = lerp(0.24, 0.14, panelMask);
 
@@ -171,5 +175,5 @@ float4 FSMain(FSInput input) : SV_TARGET
     float3 ambient = lerp(float3(0.07, 0.10, 0.16), float3(0.22, 0.28, 0.40), normal.y * 0.5 + 0.5);
     color += baseColor * (1.0 - metallic) * ambient;
 
-    return float4(pow(ACESFilm(color * 1.05), 1.0 / 2.2), 1.0);
+    return float4(pow(AcesFilm(color * 1.05), 1.0 / 2.2), 1.0);
 }

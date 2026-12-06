@@ -1,4 +1,4 @@
-struct Constants
+﻿struct Constants
 {
     uint Width;
 
@@ -8,7 +8,7 @@ struct Constants
 
     float Padding;
 
-    DescriptorHandle<RWTexture2D<float4>> Output;
+    DescriptorHandle<WTexture2D<float4>> Output;
 };
 
 ConstantBuffer<Constants> constants;
@@ -45,6 +45,25 @@ float3 CalcNormal(float3 p, float t)
     return normalize(e.xyy * MapScene(p + e.xyy, t) + e.yyx * MapScene(p + e.yyx, t) + e.yxy * MapScene(p + e.yxy, t) + e.xxx * MapScene(p + e.xxx, t));
 }
 
+float CalcSoftShadow(float3 origin, float3 lightDir, float time)
+{
+    float shadow = 1.0;
+    float t = 0.02;
+    for (int i = 0; i < 16; i++)
+    {
+        float h = MapScene(origin + lightDir * t, time);
+        shadow = min(shadow, 8.0 * h / t);
+        if (shadow < 0.02 || t > 2.5)
+        {
+            break;
+        }
+
+        t += clamp(h, 0.02, 0.20);
+    }
+
+    return saturate(shadow);
+}
+
 float3 SampleBackdrop(float2 ndc, float3 dir)
 {
     float y = saturate(dir.y * 0.5 + 0.5);
@@ -76,7 +95,7 @@ float3 SampleStudioEnv(float3 dir)
     return env;
 }
 
-float3 ACESFilm(float3 x)
+float3 AcesFilm(float3 x)
 {
     float3 a = x * (x * 2.51 + 0.03);
     float3 b = x * (x * 2.43 + 0.59) + 0.14;
@@ -86,7 +105,7 @@ float3 ACESFilm(float3 x)
 
 [shader("compute")]
 [numthreads(16, 16, 1)]
-void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
+void MainCS(uint3 dispatchThreadId: SV_DispatchThreadID)
 {
     uint2 pixel = dispatchThreadId.xy;
 
@@ -139,12 +158,13 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
 
         float3 keyDir = normalize(float3(0.45, 0.78, 0.52));
         float3 halfDir = normalize(keyDir + viewDir);
-        float spec = pow(max(dot(normal, halfDir), 0.0), 96.0);
+        float keyShadow = CalcSoftShadow(hitPos + normal * 0.006, keyDir, constants.Time);
+        float spec = pow(max(dot(normal, halfDir), 0.0), 96.0) * keyShadow;
 
-        color = envReflect * metalTint * fresnel * (0.42 + 0.58 * ao);
+        color = envReflect * metalTint * fresnel * (0.35 + 0.65 * ao * lerp(0.55, 1.0, keyShadow));
         color += float3(2.8, 2.75, 2.7) * spec * 0.65;
         color += float3(0.28, 0.62, 1.05) * pow(1.0 - ndotv, 3.5) * 0.35;
     }
 
-    constants.Output[pixel] = float4(pow(ACESFilm(color), 1.0 / 2.2), 1.0);
+    constants.Output.Store(pixel, float4(pow(AcesFilm(color), 1.0 / 2.2), 1.0));
 }

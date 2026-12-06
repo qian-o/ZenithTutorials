@@ -1,4 +1,4 @@
-# ZenithTutorials
+﻿# ZenithTutorials
 
 Runnable tutorial sources for [Zenith.NET](https://github.com/qian-o/Zenith.NET) and its official extensions.
 
@@ -44,8 +44,7 @@ The shared host creates the window, graphics context, swap chain, ImGui overlay,
 - [Program.cs](ZenithTutorials/Program.cs)
 - [App.cs](ZenithTutorials/App.cs)
 - [Renderer.cs](ZenithTutorials/Renderer.cs)
-- [TexturePresenter.cs](ZenithTutorials/TexturePresenter.cs)
-- [GeometryHelper.cs](ZenithTutorials/GeometryHelper.cs)
-- [ImGuiController.cs](ZenithTutorials/ImGuiController.cs)
-- [CocoaHelper.cs](ZenithTutorials/CocoaHelper.cs)
-- [Usings.cs](ZenithTutorials/Usings.cs)
+- [Handlers/ImGuiHandler.cs](ZenithTutorials/Handlers/ImGuiHandler.cs)
+- [Helpers/CocoaHelper.cs](ZenithTutorials/Helpers/CocoaHelper.cs)
+- [Helpers/GeometryHelper.cs](ZenithTutorials/Helpers/GeometryHelper.cs)
+- [Helpers/ImGuiHelper.cs](ZenithTutorials/Helpers/ImGuiHelper.cs)

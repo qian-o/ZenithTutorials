@@ -1,14 +1,15 @@
-static const float RayEpsilon = 0.001;
-static const float TwoPi = 6.2831853;
+﻿static const float RayEpsilon = 0.001;
+static const float TwoPI = 6.28318530718;
+static const float GoldenAngle = 2.39996323;
 static const uint SphereCount = 3;
-static const uint ShadowSamples = 6;
-static const uint ReflectionSamples = 4;
-static const float ShadowMin = 0.3;
-static const float SunRadius = 0.04;
-static const float SphereRoughness = 0.05;
-static const float SphereF0 = 0.15;
-static const float FloorFadeStart = 8.0;
-static const float FloorFadeRange = 20.0;
+static const uint ShadowSamples = 8;
+static const uint ReflectionSamples = 6;
+static const float ShadowMin = 0.28;
+static const float SunRadius = 0.042;
+static const float SphereRoughness = 0.045;
+static const float SphereF0 = 0.16;
+static const float FloorFadeStart = 14.0;
+static const float FloorFadeRange = 26.0;
 
 static const float3 FloorNormal = float3(0.0, 1.0, 0.0);
 static const float3 LightDir = float3(0.6667, 0.6667, -0.3333);
@@ -23,24 +24,21 @@ struct Sphere
 
     property float3 Center
     {
-        get
-        {
+        get {
             return CenterAndRadius.xyz;
         }
     }
 
     property float Radius
     {
-        get
-        {
+        get {
             return CenterAndRadius.w;
         }
     }
 
     property float3 Color
     {
-        get
-        {
+        get {
             return ColorAndPadding.xyz;
         }
     }
@@ -54,24 +52,36 @@ struct HitInfo
 
     float3 Color;
 
+    float Distance;
+
     bool IsFloor;
 };
 
 struct Constants
 {
-    private float4 PositionAndPadding;
+    private float4 PositionAndWidth;
+
+    uint Height;
+
+    uint Padding;
 
     DescriptorHandle<RaytracingAccelerationStructure> Scene;
 
     DescriptorHandle<StructuredBuffer<Sphere>> Spheres;
 
-    DescriptorHandle<RWTexture2D<float4>> OutputTexture;
+    DescriptorHandle<WTexture2D<float4>> Output;
 
     property float3 Position
     {
-        get
-        {
-            return PositionAndPadding.xyz;
+        get {
+            return PositionAndWidth.xyz;
+        }
+    }
+
+    property uint Width
+    {
+        get {
+            return asuint(PositionAndWidth.w);
         }
     }
 };
@@ -87,7 +97,7 @@ float3 SampleSky(float3 direction)
     return sky;
 }
 
-float3 ACESFilm(float3 x)
+float3 AcesFilm(float3 x)
 {
     x *= 1.6;
     float3 a = x * (x * 2.51 + 0.03);
@@ -104,12 +114,19 @@ float SchlickFresnel(float cosTheta, float f0)
     return f0 + (1.0 - f0) * pow(1.0 - cosTheta, 5.0);
 }
 
-float Hash(float2 p)
+float InterleavedGradientNoise(float2 pixel)
 {
-    float3 p3 = frac(float3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
+    return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+}
 
-    return frac((p3.x + p3.y) * p3.z);
+float3 CheckerboardAlbedo(float2 xz, float2 filterWidth)
+{
+    float2 q = xz * 2.0;
+    float2 w = max(filterWidth, 0.012);
+    float2 i = 2.0 * (abs(frac((q - 0.5 * w) * 0.5) - 0.5) - abs(frac((q + 0.5 * w) * 0.5) - 0.5)) / w;
+    float checker = 0.5 - 0.5 * i.x * i.y;
+
+    return lerp(float3(0.79, 0.80, 0.82), float3(0.10, 0.11, 0.13), checker);
 }
 
 void BuildOrthonormalBasis(float3 direction, float3 reference, out float3 tangent, out float3 bitangent)
@@ -188,6 +205,7 @@ bool TraceScene(float3 origin, float3 direction, out HitInfo hit)
         hit.Position = origin + direction * query.CommittedRayT();
         hit.Normal = FloorNormal;
         hit.Color = float3(0.0);
+        hit.Distance = query.CommittedRayT();
         hit.IsFloor = true;
 
         return true;
@@ -198,6 +216,7 @@ bool TraceScene(float3 origin, float3 direction, out HitInfo hit)
         hit.Position = origin + direction * query.CommittedRayT();
         hit.Normal = sphereNormal;
         hit.Color = sphereColor;
+        hit.Distance = query.CommittedRayT();
         hit.IsFloor = false;
 
         return true;
@@ -235,7 +254,7 @@ bool TraceShadowRay(float3 origin, float3 direction)
     return query.CommittedStatus() != COMMITTED_NOTHING;
 }
 
-float TraceSoftShadow(float3 origin, float3 direction, float2 pixelSeed)
+float TraceSoftShadow(float3 origin, float3 direction, float rotation)
 {
     float3 tangent, bitangent;
     BuildOrthonormalBasis(direction, FloorNormal, tangent, bitangent);
@@ -243,9 +262,8 @@ float TraceSoftShadow(float3 origin, float3 direction, float2 pixelSeed)
     float lit = 0.0;
     for (uint i = 0; i < ShadowSamples; i++)
     {
-        float h = Hash(pixelSeed + float2(float(i) * 7.13, float(i) * 3.71));
-        float angle = (float(i) + h) * (TwoPi / float(ShadowSamples));
-        float radius = sqrt(Hash(pixelSeed + float2(float(i) * 11.07, 0.0))) * SunRadius;
+        float radius = sqrt((float(i) + 0.5) / float(ShadowSamples)) * SunRadius;
+        float angle = float(i) * GoldenAngle + rotation;
         float3 jitteredDir = normalize(direction + tangent * cos(angle) * radius + bitangent * sin(angle) * radius);
 
         if (!TraceShadowRay(origin, jitteredDir))
@@ -257,14 +275,14 @@ float TraceSoftShadow(float3 origin, float3 direction, float2 pixelSeed)
     return lit / float(ShadowSamples);
 }
 
-float3 ShadeDirect(HitInfo hit, float3 rayDir, bool softShadow)
+float3 ShadeDirect(HitInfo hit, float3 rayDir, bool softShadow, float pixelSpread, float rotation)
 {
     float3 viewDir = -rayDir;
     float3 shadowOrigin = hit.Position + hit.Normal * RayEpsilon;
     float shadow;
     if (softShadow)
     {
-        shadow = lerp(ShadowMin, 1.0, TraceSoftShadow(shadowOrigin, LightDir, hit.Position.xz * 100.0));
+        shadow = lerp(ShadowMin, 1.0, TraceSoftShadow(shadowOrigin, LightDir, rotation));
     }
     else
     {
@@ -276,12 +294,9 @@ float3 ShadeDirect(HitInfo hit, float3 rayDir, bool softShadow)
 
     if (hit.IsFloor)
     {
-        float2 dx = abs(frac(hit.Position.xz + float2(0.02, 0.0)) - frac(hit.Position.xz));
-        float2 dy = abs(frac(hit.Position.xz + float2(0.0, 0.02)) - frac(hit.Position.xz));
-        float2 fw = max(dx + dy, 0.001);
-        float2 filtered = clamp((frac(hit.Position.xz) - 0.5) / fw, -0.5, 0.5);
-        float checker = 0.5 - 0.5 * filtered.x * filtered.y;
-        float3 baseColor = lerp(float3(0.787, 0.787, 0.787), float3(0.1, 0.1, 0.1), checker);
+        float footprint = hit.Distance * pixelSpread;
+        float2 filterWidth = clamp(float2(footprint, footprint / max(abs(rayDir.y), 0.06)), 0.012, 2.5);
+        float3 baseColor = CheckerboardAlbedo(hit.Position.xz, filterWidth);
 
         float ao = 1.0;
         for (uint i = 0; i < SphereCount; i++)
@@ -294,7 +309,7 @@ float3 ShadeDirect(HitInfo hit, float3 rayDir, bool softShadow)
         }
 
         float dist = length(hit.Position.xz);
-        float fade = saturate((dist - FloorFadeStart) / FloorFadeRange);
+        float fade = smoothstep(FloorFadeStart, FloorFadeStart + FloorFadeRange, dist);
         float3 lit = (baseColor * AmbientColor + baseColor * LightColor * ndotl * shadow) * max(ao, 0.3);
         lit += LightColor * pow(max(dot(FloorNormal, halfDir), 0.0), 128.0) * 0.4 * (1.0 - fade) * shadow;
 
@@ -308,12 +323,11 @@ float3 ShadeDirect(HitInfo hit, float3 rayDir, bool softShadow)
 
 [shader("compute")]
 [numthreads(16, 16, 1)]
-void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
+void MainCS(uint3 dispatchThreadId: SV_DispatchThreadID)
 {
     uint2 pixel = dispatchThreadId.xy;
-
-    uint width, height;
-    constants.OutputTexture.GetDimensions(width, height);
+    uint width = constants.Width;
+    uint height = constants.Height;
 
     if (pixel.x >= width || pixel.y >= height)
     {
@@ -324,6 +338,8 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
     float2 ndc = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     float aspectRatio = float(width) / float(height);
     float fov = tan(radians(45.0) * 0.5);
+    float pixelSpread = (2.0 * fov) / float(height) * 2.0;
+    float rotation = InterleavedGradientNoise(float2(pixel)) * TwoPI;
 
     float3 cameraPos = constants.Position;
     float3 forward = normalize(float3(0.0, 0.5, 0.0) - cameraPos);
@@ -335,7 +351,7 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
     HitInfo hit;
     if (TraceScene(cameraPos, rayDir, hit))
     {
-        float3 direct = ShadeDirect(hit, rayDir, true);
+        float3 direct = ShadeDirect(hit, rayDir, true, pixelSpread, rotation);
         float3 reflectDir = reflect(rayDir, hit.Normal);
         float3 reflectOrigin = hit.Position + hit.Normal * RayEpsilon;
         float3 reflected;
@@ -343,29 +359,28 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
         if (hit.IsFloor)
         {
             HitInfo bounce;
-            reflected = TraceScene(reflectOrigin, reflectDir, bounce) ? ShadeDirect(bounce, reflectDir, false) : SampleSky(reflectDir);
+            reflected = TraceScene(reflectOrigin, reflectDir, bounce) ? ShadeDirect(bounce, reflectDir, false, pixelSpread * 2.0, rotation) : SampleSky(reflectDir);
         }
         else
         {
             float3 tangent, bitangent;
             BuildOrthonormalBasis(reflectDir, hit.Normal, tangent, bitangent);
-            float2 seed = hit.Position.xz * 100.0;
 
             reflected = float3(0.0);
             for (uint i = 0; i < ReflectionSamples; i++)
             {
-                float angle = Hash(seed + float2(float(i) * 5.17, float(i) * 9.23)) * TwoPi;
-                float radius = sqrt(Hash(seed + float2(float(i) * 13.37, float(i) * 2.91))) * SphereRoughness;
+                float radius = sqrt((float(i) + 0.5) / float(ReflectionSamples)) * SphereRoughness;
+                float angle = float(i) * GoldenAngle + rotation + 1.17;
                 float3 sampleDir = normalize(reflectDir + tangent * cos(angle) * radius + bitangent * sin(angle) * radius);
 
                 HitInfo bounce;
-                reflected += TraceScene(reflectOrigin, sampleDir, bounce) ? ShadeDirect(bounce, sampleDir, false) : SampleSky(sampleDir);
+                reflected += TraceScene(reflectOrigin, sampleDir, bounce) ? ShadeDirect(bounce, sampleDir, false, pixelSpread * 3.0, rotation) : SampleSky(sampleDir);
             }
 
             reflected /= float(ReflectionSamples);
         }
 
-        float fresnel = SchlickFresnel(max(dot(hit.Normal, -rayDir), 0.0), hit.IsFloor ? 0.02 : SphereF0);
+        float fresnel = SchlickFresnel(max(dot(hit.Normal, -rayDir), 0.0), hit.IsFloor ? 0.025 : SphereF0);
         color = lerp(direct, reflected, fresnel);
     }
     else
@@ -373,5 +388,5 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
         color = SampleSky(rayDir);
     }
 
-    constants.OutputTexture[pixel] = float4(ACESFilm(color), 1.0);
+    constants.Output.Store(pixel, float4(AcesFilm(color), 1.0));
 }

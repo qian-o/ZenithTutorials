@@ -1,11 +1,11 @@
-struct VSInput
+﻿struct VSInput
 {
     float3 Position : POSITION0;
 
     float3 TexCoordAndShadow : TEXCOORD0;
 };
 
-struct FSInput
+struct VSOutput
 {
     float4 Position : SV_POSITION;
 
@@ -24,14 +24,13 @@ struct Constants
 
     private float4 CameraPositionAndPadding;
 
-    DescriptorHandle<Texture2D> Texture;
+    DescriptorHandle<Texture2D<float4>> Texture;
 
     DescriptorHandle<SamplerState> Sampler;
 
     property float3 CameraPosition
     {
-        get
-        {
+        get {
             return CameraPositionAndPadding.xyz;
         }
     }
@@ -47,7 +46,7 @@ float RoundedBoxSdf(float2 p, float2 halfSize, float radius)
 }
 
 [shader("vertex")]
-FSInput VSMain(VSInput input)
+VSOutput MainVS(VSInput input)
 {
     float3 localPos = input.Position;
     if (input.TexCoordAndShadow.z > 0.5)
@@ -57,7 +56,7 @@ FSInput VSMain(VSInput input)
 
     float4 worldPosition = mul(float4(localPos, 1.0), constants.Model);
 
-    FSInput output;
+    VSOutput output;
     output.Position = mul(worldPosition, constants.ViewProjection);
     output.WorldPosition = worldPosition.xyz;
     output.WorldNormal = normalize(mul(float3(0.0, 0.0, 1.0), (float3x3)constants.Model));
@@ -67,7 +66,7 @@ FSInput VSMain(VSInput input)
 }
 
 [shader("fragment")]
-float4 FSMain(FSInput input) : SV_TARGET
+float4 MainFS(VSOutput input) : SV_TARGET
 {
     float2 uv = input.TexCoordAndShadow.xy;
 
@@ -91,7 +90,11 @@ float4 FSMain(FSInput input) : SV_TARGET
     float hairline = (1.0 - smoothstep(0.0, 0.004, abs(innerSdf))) * 0.14;
 
     float3 paper = float3(0.96, 0.965, 0.975);
-    float3 art = constants.Texture.Sample(constants.Sampler, saturate(innerUv)).rgb;
+    float2 centeredUv = innerUv - 0.5;
+    float3 cardBg = lerp(float3(0.95, 0.90, 0.95), float3(0.86, 0.92, 0.99), saturate(innerUv.y));
+    cardBg += float3(0.03, 0.025, 0.035) * (1.0 - saturate(dot(centeredUv, centeredUv) * 2.2));
+    float4 texel = constants.Texture.Sample(constants.Sampler, saturate(innerUv));
+    float3 art = lerp(cardBg, texel.rgb, texel.a);
     float3 surface = lerp(paper, art, insideArt) - hairline;
 
     float3 normal = normalize(input.WorldNormal);

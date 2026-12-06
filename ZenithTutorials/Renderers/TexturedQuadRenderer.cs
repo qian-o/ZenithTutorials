@@ -1,4 +1,10 @@
-﻿namespace ZenithTutorials.Renderers;
+﻿using System.Numerics;
+using System.Runtime.InteropServices;
+using Zenith.NET;
+using Zenith.NET.Extensions.Upscaling;
+using Buffer = Zenith.NET.Buffer;
+
+namespace ZenithTutorials.Renderers;
 
 internal unsafe class TexturedQuadRenderer : Renderer
 {
@@ -28,18 +34,18 @@ internal unsafe class TexturedQuadRenderer : Renderer
 
         uint[] indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
 
-        vertexBuffer = App.LoadBuffer(vertices, BufferUsages.Vertex);
-        indexBuffer = App.LoadBuffer(indices, BufferUsages.Index);
-        texture = App.LoadTexture("shoko.png", false, true);
+        vertexBuffer = App.CreateBuffer<Vertex>(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
+        texture = App.LoadTexture("shoko.png", srgb: false, generateMipmaps: true);
         sampler = App.Context.CreateSampler(SamplerDesc.LinearClamp());
-        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
+        constantBuffer = App.CreateConstantBuffer<Constants>();
 
         InputLayout inputLayout = new();
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Position });
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.TexCoord });
 
-        using Shader vertexShader = App.LoadShader("TexturedQuad.slang", "VSMain");
-        using Shader fragmentShader = App.LoadShader("TexturedQuad.slang", "FSMain");
+        using Shader vertexShader = App.LoadShader("TexturedQuad.slang", "MainVS");
+        using Shader fragmentShader = App.LoadShader("TexturedQuad.slang", "MainFS");
 
         pipeline = App.Context.CreateGraphicsPipeline(new()
         {
@@ -59,13 +65,16 @@ internal unsafe class TexturedQuadRenderer : Renderer
                 Blend = BlendState.AlphaBlend()
             }
         });
-
-        Update(0.0);
     }
 
     public override void Update(double deltaSeconds)
     {
         elapsedSeconds += (float)deltaSeconds;
+    }
+
+    public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
+    {
+        commandBuffer.BeginDebugEvent("Textured Quad");
 
         float textureAspect = (float)texture.Desc.Width / texture.Desc.Height;
         Vector3 cardScale = textureAspect >= 1.0f ? new(1.42f, 1.42f / textureAspect, 1.0f) : new(1.42f * textureAspect, 1.42f, 1.0f);
@@ -89,11 +98,8 @@ internal unsafe class TexturedQuadRenderer : Renderer
             Pointer = (nint)(&constants),
             SizeInBytes = (uint)sizeof(Constants)
         });
-    }
 
-    public override void Render(CommandBuffer commandBuffer, Texture drawable)
-    {
-        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, new(0.08f, 0.105f, 0.145f, 1.0f))], null);
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], null);
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
@@ -103,6 +109,9 @@ internal unsafe class TexturedQuadRenderer : Renderer
         commandBuffer.DrawIndexed(12, 1, 0, 0, 0);
 
         commandBuffer.EndRenderPass();
+        commandBuffer.EndDebugEvent();
+
+        return null;
     }
 
     protected override void Destroy()
@@ -116,11 +125,13 @@ internal unsafe class TexturedQuadRenderer : Renderer
     }
 }
 
-[StructLayout(LayoutKind.Sequential)]
+[StructLayout(LayoutKind.Explicit, Size = 24)]
 file readonly struct Vertex(Vector3 position, Vector3 texCoordAndShadow)
 {
+    [FieldOffset(0)]
     public readonly Vector3 Position = position;
 
+    [FieldOffset(12)]
     public readonly Vector3 TexCoordAndShadow = texCoordAndShadow;
 }
 

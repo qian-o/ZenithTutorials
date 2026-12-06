@@ -1,4 +1,10 @@
-﻿namespace ZenithTutorials.Renderers;
+﻿using System.Numerics;
+using System.Runtime.InteropServices;
+using Zenith.NET;
+using Zenith.NET.Extensions.Upscaling;
+using Buffer = Zenith.NET.Buffer;
+
+namespace ZenithTutorials.Renderers;
 
 internal unsafe class HelloTriangleRenderer : Renderer
 {
@@ -14,20 +20,20 @@ internal unsafe class HelloTriangleRenderer : Renderer
 
         Vertex[] vertices =
         [
-            new(PointOnCircle(90.0f, Radius), new(0.96f, 0.12f, 0.24f, 1.0f)),
-            new(PointOnCircle(210.0f, Radius), new(0.06f, 0.78f, 0.52f, 1.0f)),
-            new(PointOnCircle(330.0f, Radius), new(0.14f, 0.38f, 0.98f, 1.0f))
+            new(PointOnCircle(90.0f, Radius), new(0.95f, 0.05f, 0.16f, 1.0f)),
+            new(PointOnCircle(210.0f, Radius), new(0.02f, 0.72f, 0.36f, 1.0f)),
+            new(PointOnCircle(330.0f, Radius), new(0.04f, 0.20f, 0.96f, 1.0f))
         ];
 
-        vertexBuffer = App.LoadBuffer(vertices, BufferUsages.Vertex);
-        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
+        vertexBuffer = App.CreateBuffer<Vertex>(vertices, BufferUsages.Vertex);
+        constantBuffer = App.CreateConstantBuffer<Constants>();
 
         InputLayout inputLayout = new();
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Position });
         inputLayout.Add(new() { Format = ElementFormat.Float4, Semantic = ElementSemantic.Color });
 
-        using Shader vertexShader = App.LoadShader("HelloTriangle.slang", "VSMain");
-        using Shader fragmentShader = App.LoadShader("HelloTriangle.slang", "FSMain");
+        using Shader vertexShader = App.LoadShader("HelloTriangle.slang", "MainVS");
+        using Shader fragmentShader = App.LoadShader("HelloTriangle.slang", "MainFS");
 
         pipeline = App.Context.CreateGraphicsPipeline(new()
         {
@@ -47,13 +53,16 @@ internal unsafe class HelloTriangleRenderer : Renderer
                 Blend = BlendState.Opaque()
             }
         });
-
-        Update(0.0);
     }
 
     public override void Update(double deltaSeconds)
     {
         elapsedSeconds += (float)deltaSeconds;
+    }
+
+    public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
+    {
+        commandBuffer.BeginDebugEvent("Hello Triangle");
 
         Constants constants = new()
         {
@@ -66,10 +75,7 @@ internal unsafe class HelloTriangleRenderer : Renderer
             Pointer = (nint)(&constants),
             SizeInBytes = (uint)sizeof(Constants)
         });
-    }
 
-    public override void Render(CommandBuffer commandBuffer, Texture drawable)
-    {
         commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], null);
 
         commandBuffer.SetPipeline(pipeline);
@@ -79,6 +85,9 @@ internal unsafe class HelloTriangleRenderer : Renderer
         commandBuffer.Draw(3, 1, 0, 0);
 
         commandBuffer.EndRenderPass();
+        commandBuffer.EndDebugEvent();
+
+        return null;
     }
 
     protected override void Destroy()
@@ -96,11 +105,13 @@ internal unsafe class HelloTriangleRenderer : Renderer
     }
 }
 
-[StructLayout(LayoutKind.Sequential)]
+[StructLayout(LayoutKind.Explicit, Size = 28)]
 file readonly struct Vertex(Vector3 position, Vector4 color)
 {
+    [FieldOffset(0)]
     public readonly Vector3 Position = position;
 
+    [FieldOffset(12)]
     public readonly Vector4 Color = color;
 }
 

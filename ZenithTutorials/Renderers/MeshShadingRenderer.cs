@@ -1,4 +1,12 @@
-﻿namespace ZenithTutorials.Renderers;
+﻿using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Zenith.NET;
+using Zenith.NET.Extensions.Upscaling;
+using ZenithTutorials.Helpers;
+using Buffer = Zenith.NET.Buffer;
+
+namespace ZenithTutorials.Renderers;
 
 internal unsafe class MeshShadingRenderer : Renderer
 {
@@ -7,7 +15,9 @@ internal unsafe class MeshShadingRenderer : Renderer
     private readonly Buffer constantBuffer;
     private readonly MeshShadingPipeline pipeline;
 
-    private Texture? depthTexture;
+    private uint width;
+    private uint height;
+    private Texture depthStencil = null!;
     private float elapsedSeconds;
 
     public MeshShadingRenderer()
@@ -19,13 +29,13 @@ internal unsafe class MeshShadingRenderer : Renderer
 
         (GeometryHelper.SphereVertex[] sphereVertices, GeometryHelper.SphereTriangle[] faceTriangles) = GeometryHelper.CreateSphereMeshlets(6, 0.44f);
 
-        vertexBuffer = App.LoadBuffer(sphereVertices, BufferUsages.StorageReadOnly);
-        triangleBuffer = App.LoadBuffer(faceTriangles, BufferUsages.StorageReadOnly);
-        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
+        vertexBuffer = App.CreateBuffer<GeometryHelper.SphereVertex>(sphereVertices, BufferUsages.StorageReadOnly);
+        triangleBuffer = App.CreateBuffer<GeometryHelper.SphereTriangle>(faceTriangles, BufferUsages.StorageReadOnly);
+        constantBuffer = App.CreateConstantBuffer<Constants>();
 
-        using Shader taskShader = App.LoadShader("MeshShading.slang", "ASMain");
-        using Shader meshShader = App.LoadShader("MeshShading.slang", "MSMain");
-        using Shader fragmentShader = App.LoadShader("MeshShading.slang", "FSMain");
+        using Shader taskShader = App.LoadShader("MeshShading.slang", "MainAS");
+        using Shader meshShader = App.LoadShader("MeshShading.slang", "MainMS");
+        using Shader fragmentShader = App.LoadShader("MeshShading.slang", "MainFS");
 
         pipeline = App.Context.CreateMeshShadingPipeline(new()
         {
@@ -36,7 +46,7 @@ internal unsafe class MeshShadingRenderer : Renderer
             AttachmentFormats = new()
             {
                 ColorFormats = [App.ColorFormat],
-                DepthStencilFormat = PixelFormat.D32FloatS8UInt,
+                DepthStencilFormat = PixelFormat.D32Float,
                 SampleCount = SampleCount.Count1
             },
             RenderState = new()
@@ -47,15 +57,20 @@ internal unsafe class MeshShadingRenderer : Renderer
             }
         });
 
-        Update(0.0);
+        Resize(App.PhysicalWidth, App.PhysicalHeight);
     }
 
     public override void Update(double deltaSeconds)
     {
         elapsedSeconds += (float)deltaSeconds;
+    }
 
-        float angle = elapsedSeconds * 0.28f;
-        Vector3 cameraPosition = new(34.0f * MathF.Sin(angle), 18.0f * MathF.Sin(elapsedSeconds * 0.2f), 34.0f * MathF.Cos(angle));
+    public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
+    {
+        commandBuffer.BeginDebugEvent("Mesh Shading");
+
+        float angle = 0.62f + (elapsedSeconds * 0.24f);
+        Vector3 cameraPosition = new(38.5f * MathF.Sin(angle), 13.5f + (5.5f * MathF.Sin(elapsedSeconds * 0.22f)), 38.5f * MathF.Cos(angle));
 
         Matrix4x4 view = Matrix4x4.CreateLookAt(cameraPosition, Vector3.Zero, Vector3.UnitY);
         Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), App.AspectRatio, 0.1f, 200.0f);
@@ -66,6 +81,7 @@ internal unsafe class MeshShadingRenderer : Renderer
             ViewProjection = viewProjection,
             FrustumPlanes = new(viewProjection),
             CameraPosition = cameraPosition,
+            Time = elapsedSeconds,
             Vertices = vertexBuffer.StorageReadOnlyHandle,
             Triangles = triangleBuffer.StorageReadOnlyHandle
         };
@@ -75,18 +91,10 @@ internal unsafe class MeshShadingRenderer : Renderer
             Pointer = (nint)(&constants),
             SizeInBytes = (uint)sizeof(Constants)
         });
-    }
 
-    public override void Render(CommandBuffer commandBuffer, Texture drawable)
-    {
-        if (depthTexture is null)
-        {
-            depthTexture = App.Context.CreateTexture(TextureDesc.DepthStencilAttachment(PixelFormat.D32FloatS8UInt, App.Width, App.Height, SampleCount.Count1));
+        commandBuffer.Transition(depthStencil, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
 
-            commandBuffer.Transition(depthTexture, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
-        }
-
-        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], DepthStencilAttachment.Clear(depthStencil, 1.0f, 0));
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetConstantBuffer(constantBuffer, 0);
@@ -94,16 +102,25 @@ internal unsafe class MeshShadingRenderer : Renderer
         commandBuffer.DispatchMesh(32, 1, 1);
 
         commandBuffer.EndRenderPass();
+        commandBuffer.EndDebugEvent();
+
+        return null;
     }
 
-    public override void Resize(uint width, uint height)
+    public override void Resize(uint targetWidth, uint targetHeight)
     {
-        DestroyDepthTexture();
+        if (width == targetWidth && height == targetHeight)
+        {
+            return;
+        }
+
+        DestroyResources();
+        CreateResources(targetWidth, targetHeight);
     }
 
     protected override void Destroy()
     {
-        DestroyDepthTexture();
+        DestroyResources();
 
         pipeline?.Dispose();
         constantBuffer?.Dispose();
@@ -111,10 +128,21 @@ internal unsafe class MeshShadingRenderer : Renderer
         vertexBuffer?.Dispose();
     }
 
-    private void DestroyDepthTexture()
+    private void CreateResources(uint targetWidth, uint targetHeight)
     {
-        depthTexture?.Dispose();
-        depthTexture = null;
+        width = targetWidth;
+        height = targetHeight;
+
+        depthStencil = App.Context.CreateTexture(TextureDesc.DepthStencilAttachment(PixelFormat.D32Float, targetWidth, targetHeight, SampleCount.Count1));
+    }
+
+    private void DestroyResources()
+    {
+        depthStencil?.Dispose();
+        depthStencil = null!;
+
+        width = 0;
+        height = 0;
     }
 }
 
@@ -151,6 +179,9 @@ file struct Constants
 
     [FieldOffset(160)]
     public Vector3 CameraPosition;
+
+    [FieldOffset(172)]
+    public float Time;
 
     [FieldOffset(176)]
     public ResourceHandle Vertices;

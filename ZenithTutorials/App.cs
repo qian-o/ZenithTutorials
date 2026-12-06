@@ -1,13 +1,21 @@
-﻿using Hexa.NET.ImGui;
+﻿using System.Numerics;
+using Hexa.NET.ImGui;
+using Silk.NET.GLFW;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
+using Zenith.NET;
 using Zenith.NET.DirectX12;
 using Zenith.NET.Extensions.ImageSharp;
 using Zenith.NET.Extensions.ImGui;
+using Zenith.NET.Extensions.Skia;
+using Zenith.NET.Extensions.Upscaling;
 using Zenith.NET.Metal;
 using Zenith.NET.Vulkan;
+using ZenithTutorials.Handlers;
+using ZenithTutorials.Helpers;
 using ZenithTutorials.Renderers;
+using Buffer = Zenith.NET.Buffer;
 
 namespace ZenithTutorials;
 
@@ -33,11 +41,11 @@ internal static unsafe class App
         ("Extensions", "Frame Generation", static () => new FrameGenerationRenderer())
     ];
 
-    private static IWindow? window;
-    private static IInputContext? input;
-    private static ImGuiController? imGuiController;
-    private static SwapChain? swapChain;
-    private static TexturePresenter? texturePresenter;
+    private static readonly IWindow window;
+    private static readonly IInputContext input;
+    private static readonly ImGuiHandler imGui;
+    private static readonly FrameGenerationSwapChain swapChain;
+
     private static Renderer? renderer;
     private static string? unsupportedMessage;
     private static int activeIndex = -1;
@@ -45,6 +53,11 @@ internal static unsafe class App
 
     static App()
     {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+        {
+            throw new PlatformNotSupportedException("This application only supports Windows, macOS, and Linux.");
+        }
+
         if (OperatingSystem.IsWindows())
         {
             Context = GraphicsContext.CreateDirectX12(useValidationLayer: true);
@@ -53,108 +66,117 @@ internal static unsafe class App
         {
             Context = GraphicsContext.CreateMetal(useValidationLayer: true);
         }
-        else if (OperatingSystem.IsLinux())
-        {
-            Context = GraphicsContext.CreateVulkan(useValidationLayer: true);
-        }
         else
         {
-            throw new PlatformNotSupportedException("The tutorials support Windows, macOS, and Linux.");
+            Context = GraphicsContext.CreateVulkan(useValidationLayer: true);
         }
 
         Context.ValidationMessage += static (_, args) =>
         {
-            // Ignore known benign validation messages emitted by third-party FSR and Skia backends.
+            // These validation messages are caused by known issues in third-party FSR and Skia backends.
             if (args.Message.Contains("vkCmdDispatch(): the storage image descriptor", StringComparison.Ordinal)
-                || args.Message.Contains("ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart:", StringComparison.Ordinal)
-                || args.Message.Contains("ID3D12Device::CreateSampler2:", StringComparison.Ordinal)
-                || args.Message.Contains("ID3D12CommandList::ClearRenderTargetView:", StringComparison.Ordinal))
+                || args.Message.StartsWith("ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart:", StringComparison.Ordinal)
+                || args.Message.StartsWith("ID3D12Device::CreateSampler2:", StringComparison.Ordinal)
+                || args.Message.StartsWith("ID3D12CommandList::ClearRenderTargetView:", StringComparison.Ordinal))
             {
                 return;
             }
 
             Console.WriteLine($"[{args.Severity}] {args.Message}");
         };
+
+        Context.InitializeSkia();
+        Context.InitializeUpscaling();
+
+        window = Window.Create(WindowOptions.Default with
+        {
+            Size = new(1280, 720),
+            API = GraphicsAPI.None,
+            Title = "Tutorials - Zenith.NET"
+        });
+        window.Initialize();
+        window.Center();
+
+        input = window.CreateInput();
+        imGui = new(input);
+
+        Context.InitializeImGui(imGui, new()
+        {
+            ColorFormats = [ColorFormat],
+            SampleCount = SampleCount.Count1
+        }, ImGuiColorSpace.Legacy);
+
+        swapChain = Context.CreateFrameGenerationSwapChain(new()
+        {
+            Surface = CreateSurface(),
+            Format = ColorFormat,
+            IsVerticalSyncEnabled = true
+        });
+
+        SwitchTutorial(0);
     }
 
     public static GraphicsContext Context { get; }
 
-    public static uint Width => (uint)(window?.FramebufferSize.X ?? 0);
+    public static uint PhysicalWidth => (uint)window.FramebufferSize.X;
 
-    public static uint Height => (uint)(window?.FramebufferSize.Y ?? 0);
+    public static uint PhysicalHeight => (uint)window.FramebufferSize.Y;
 
-    public static uint LogicalWidth => (uint)(window?.Size.X ?? 0);
+    public static uint LogicalWidth => (uint)MathF.Round(PhysicalWidth / DpiScale.X);
 
-    public static uint LogicalHeight => (uint)(window?.Size.Y ?? 0);
+    public static uint LogicalHeight => (uint)MathF.Round(PhysicalHeight / DpiScale.Y);
 
-    public static Vector2 DpiScale => window is not null && window.Size.X > 0 && window.Size.Y > 0 ? new((float)window.FramebufferSize.X / window.Size.X, (float)window.FramebufferSize.Y / window.Size.Y) : Vector2.One;
+    public static Vector2 DpiScale
+    {
+        get
+        {
+            if (window.Monitor is null)
+            {
+                return Vector2.One;
+            }
 
-    public static float AspectRatio => Height > 0 ? (float)Width / Height : 1.0f;
+            GlfwProvider.GLFW.Value.GetMonitorContentScale(GlfwProvider.GLFW.Value.GetMonitors(out _)[window.Monitor.Index], out float scaleX, out float scaleY);
+
+            return new(scaleX, scaleY);
+        }
+    }
+
+    public static float AspectRatio => PhysicalHeight > 0 ? (float)PhysicalWidth / PhysicalHeight : 1.0f;
 
     public static void Run()
     {
-        pendingIndex = 0;
-        activeIndex = -1;
+        window.Update += OnUpdate;
+        window.Render += OnRender;
+        window.FramebufferResize += OnFramebufferResize;
 
-        try
-        {
-            window = Window.Create(WindowOptions.Default with
-            {
-                Size = new(1280, 720),
-                API = GraphicsAPI.None,
-                Title = "Zenith.NET Tutorials"
-            });
+        window.Run();
 
-            window.Initialize();
-            window.Center();
+        window.FramebufferResize -= OnFramebufferResize;
+        window.Render -= OnRender;
+        window.Update -= OnUpdate;
 
-            input = window.CreateInput();
-            imGuiController = new(input);
+        Context.GraphicsQueue.Timeline.Signal().Wait();
 
-            Context.InitializeImGui(imGuiController, new()
-            {
-                ColorFormats = [ColorFormat],
-                SampleCount = SampleCount.Count1
-            }, ImGuiColorSpace.Legacy);
+        renderer?.Dispose();
+        swapChain.Dispose();
+        imGui.Dispose();
+        input.Dispose();
+        window.Dispose();
 
-            swapChain = Context.CreateSwapChain(new()
-            {
-                Surface = CreateSurface(window),
-                Format = ColorFormat,
-                IsVerticalSyncEnabled = true
-            });
-
-            window.Update += OnUpdate;
-            window.Render += OnRender;
-            window.FramebufferResize += OnFramebufferResize;
-
-            window.Run();
-        }
-        finally
-        {
-            window?.FramebufferResize -= OnFramebufferResize;
-            window?.Render -= OnRender;
-            window?.Update -= OnUpdate;
-
-            Context.GraphicsQueue.Timeline.Signal().Wait();
-
-            renderer?.Dispose();
-            texturePresenter?.Dispose();
-            swapChain?.Dispose();
-            imGuiController?.Dispose();
-            input?.Dispose();
-            window?.Dispose();
-
-            Context.Dispose();
-        }
+        Context.Dispose();
     }
 
-    public static void PresentTexture(CommandBuffer commandBuffer, Texture drawable, Texture texture, bool fitToWindow)
+    public static Vector2 ToLogicalPosition(Vector2 position)
     {
-        (texturePresenter ??= new()).Present(commandBuffer, drawable, texture, fitToWindow);
+        if (window.Size.X is 0 || window.Size.Y is 0)
+        {
+            return Vector2.Zero;
+        }
+
+        return position * (Vector2)window.FramebufferSize / ((Vector2)window.Size * DpiScale);
     }
 
-    public static Buffer LoadBuffer<T>(ReadOnlySpan<T> data, BufferUsages usages) where T : unmanaged
+    public static Buffer CreateBuffer<T>(ReadOnlySpan<T> data, BufferUsages usages) where T : unmanaged
     {
         uint sizeInBytes = (uint)(sizeof(T) * data.Length);
 
@@ -162,25 +184,39 @@ internal static unsafe class App
         {
             SizeInBytes = sizeInBytes,
             StrideInBytes = (uint)sizeof(T),
-            Usages = usages,
-            Residency = MemoryResidency.CpuWriteOnly
+            Usages = usages | BufferUsages.TransferDst,
+            Residency = MemoryResidency.GpuOnly
         });
+
+        CommandBuffer commandBuffer = Context.TransferQueue.CommandBuffer();
 
         fixed (T* pointer = data)
         {
-            buffer.Upload(0, new()
+            commandBuffer.Upload(buffer, 0, new()
             {
                 Pointer = (nint)pointer,
                 SizeInBytes = sizeInBytes
             });
         }
 
+        commandBuffer.Submit().Wait();
+
         return buffer;
     }
 
-    public static Texture LoadTexture(string file, bool srgb, bool mipmaps)
+    public static Buffer CreateConstantBuffer<T>() where T : unmanaged
     {
-        return Context.LoadTextureFromFile(Path.Combine(AppContext.BaseDirectory, "Assets", "Textures", file), srgb, mipmaps);
+        return Context.CreateBuffer(new()
+        {
+            SizeInBytes = (uint)sizeof(T),
+            Usages = BufferUsages.Constant,
+            Residency = MemoryResidency.CpuWriteOnly
+        });
+    }
+
+    public static Texture LoadTexture(string file, bool srgb = false, bool generateMipmaps = true)
+    {
+        return Context.LoadTextureFromFile(Path.Combine(AppContext.BaseDirectory, "Assets", "Textures", file), srgb, generateMipmaps);
     }
 
     public static Shader LoadShader(string file, string entryPoint)
@@ -188,29 +224,9 @@ internal static unsafe class App
         return Context.CreateShader(ZenithCompiler.CompileFromFile(Context.GraphicsApi, Path.Combine(AppContext.BaseDirectory, "Assets", "Shaders", file), entryPoint));
     }
 
-    private static Surface CreateSurface(IWindow targetWindow)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return Surface.Win32(targetWindow.Native!.Win32!.Value.Hwnd, Width, Height);
-        }
-
-        if (OperatingSystem.IsMacOS())
-        {
-            return Surface.Apple(CocoaHelper.CreateLayer(targetWindow.Native!.Cocoa!.Value), Width, Height);
-        }
-
-        if (targetWindow.Native!.Wayland.HasValue)
-        {
-            return Surface.Wayland(targetWindow.Native.Wayland.Value.Display, targetWindow.Native.Wayland.Value.Surface, Width, Height);
-        }
-
-        return Surface.Xlib(targetWindow.Native.X11!.Value.Display, (nint)targetWindow.Native.X11.Value.Window, Width, Height);
-    }
-
     private static void OnUpdate(double deltaSeconds)
     {
-        if (Width is 0 || Height is 0)
+        if (PhysicalWidth is 0 || PhysicalHeight is 0)
         {
             return;
         }
@@ -222,55 +238,69 @@ internal static unsafe class App
 
         renderer?.Update(deltaSeconds);
 
-        Context.BeginImGuiFrame(Math.Max(deltaSeconds, 1e-4), LogicalWidth, LogicalHeight, DpiScale);
+        Context.BeginImGuiFrame(Math.Max(deltaSeconds, 0.0001), LogicalWidth, LogicalHeight, DpiScale);
 
-        DrawOverlay();
-        DrawTutorials();
+        ImGuiHelper.Overlay(DrawOverlay);
+        ImGuiHelper.Settings(DrawSettings);
 
         renderer?.DrawUI();
     }
 
     private static void OnRender(double deltaSeconds)
     {
-        if (Width is 0 || Height is 0 || swapChain is null)
+        if (PhysicalWidth is 0 || PhysicalHeight is 0)
         {
             return;
         }
 
         CommandBuffer commandBuffer = Context.GraphicsQueue.CommandBuffer();
+        Texture drawable = swapChain.Drawable;
+        FrameGenerationSwapChainArgs? frameGenerationArgs = null;
 
-        commandBuffer.Transition(swapChain.Drawable, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
-
-        if (renderer is not null)
+        if (renderer is null)
         {
-            renderer.Render(commandBuffer, swapChain.Drawable);
+            commandBuffer.Transition(drawable, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
+            Context.EndImGuiFrame(commandBuffer, ColorAttachment.Clear(drawable, ClearColor));
+        }
+        else if (renderer.Output is not null)
+        {
+            frameGenerationArgs = renderer.Render(commandBuffer, drawable, deltaSeconds);
+
+            commandBuffer.Transition(drawable, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
+            Context.EndImGuiFrame(commandBuffer, ColorAttachment.Clear(drawable, ClearColor));
         }
         else
         {
-            commandBuffer.BeginRenderPass([ColorAttachment.Clear(swapChain.Drawable, ClearColor)], null);
-            commandBuffer.EndRenderPass();
+            commandBuffer.Transition(drawable, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
+            frameGenerationArgs = renderer.Render(commandBuffer, drawable, deltaSeconds);
+            Context.EndImGuiFrame(commandBuffer, ColorAttachment.Load(drawable));
         }
 
-        Context.EndImGuiFrame(commandBuffer, ColorAttachment.Load(swapChain.Drawable));
+        commandBuffer.Transition(drawable, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
 
-        commandBuffer.Transition(swapChain.Drawable, default, TextureLayout.ColorAttachment, TextureLayout.Present);
+        commandBuffer.Submit();
 
-        commandBuffer.Submit().Wait();
-
-        swapChain.Present();
+        if (frameGenerationArgs is FrameGenerationSwapChainArgs args)
+        {
+            swapChain.Present(args);
+        }
+        else
+        {
+            swapChain.Present();
+        }
     }
 
     private static void OnFramebufferResize(Vector2D<int> size)
     {
-        if (Width is 0 || Height is 0 || swapChain is null)
+        if (PhysicalWidth is 0 || PhysicalHeight is 0)
         {
             return;
         }
 
         Context.GraphicsQueue.Timeline.Signal().Wait();
 
-        swapChain.Resize(Width, Height);
-        renderer?.Resize(Width, Height);
+        swapChain.Resize(PhysicalWidth, PhysicalHeight);
+        renderer?.Resize(PhysicalWidth, PhysicalHeight);
     }
 
     private static void SwitchTutorial(int index)
@@ -294,25 +324,17 @@ internal static unsafe class App
 
     private static void DrawOverlay()
     {
-        ImGui.SetNextWindowPos(new(10.0f, 10.0f), ImGuiCond.Always, Vector2.Zero);
-        ImGui.SetNextWindowBgAlpha(0.35f);
+        float framerate = ImGui.GetIO().Framerate * (renderer?.IsFrameGenerationEnabled is true ? 2.0f : 1.0f);
 
-        if (ImGui.Begin("Overlay", ImGuiWindowFlags.NoMove | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoInputs))
-        {
-            ImGui.Text(Context.Capabilities.DeviceName);
-            ImGui.Text($"Backend: {Context.GraphicsApi}  |  {Width}x{Height}");
-            ImGui.Text($"FPS: {ImGui.GetIO().Framerate:F1}");
-        }
-
-        ImGui.End();
+        ImGui.Text(Context.Capabilities.DeviceName);
+        ImGui.Text($"GraphicsApi: {Context.GraphicsApi}");
+        ImGui.Text($"FPS: {framerate:F1}");
     }
 
-    private static void DrawTutorials()
+    private static void DrawSettings()
     {
-        ImGui.SetNextWindowPos(new(ImGui.GetIO().DisplaySize.X - 10.0f, 10.0f), ImGuiCond.Always, new(1.0f, 0.0f));
-        ImGui.SetNextWindowSizeConstraints(new(220.0f, 0.0f), new(340.0f, float.MaxValue));
-
-        if (ImGui.Begin("Tutorials", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings))
+        string previewValue = activeIndex >= 0 && activeIndex < Tutorials.Length ? $"{activeIndex + 1}. {Tutorials[activeIndex].Name}" : string.Empty;
+        if (ImGui.BeginCombo("Tutorial", previewValue, ImGuiComboFlags.HeightLarge))
         {
             string? currentCategory = null;
             for (int i = 0; i < Tutorials.Length; i++)
@@ -323,21 +345,54 @@ internal static unsafe class App
                     ImGui.SeparatorText(currentCategory);
                 }
 
-                if (ImGui.Selectable($"{i + 1,2}. {Tutorials[i].Name}", activeIndex == i))
+                bool isSelected = activeIndex == i;
+                if (ImGui.Selectable($"{i + 1}. {Tutorials[i].Name}", isSelected))
                 {
                     pendingIndex = i;
                 }
+
+                if (isSelected)
+                {
+                    ImGui.SetItemDefaultFocus();
+                }
             }
 
-            if (unsupportedMessage is not null)
-            {
-                ImGui.Separator();
-                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1.0f, 0.68f, 0.3f, 1.0f));
-                ImGui.TextWrapped(unsupportedMessage);
-                ImGui.PopStyleColor();
-            }
+            ImGui.EndCombo();
         }
 
-        ImGui.End();
+        if (unsupportedMessage is not null)
+        {
+            ImGui.Separator();
+            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 20.0f);
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1.0f, 0.68f, 0.30f, 1.0f));
+            ImGui.TextUnformatted(unsupportedMessage);
+            ImGui.PopStyleColor();
+            ImGui.PopTextWrapPos();
+        }
+        else if (renderer?.HasSettings is true)
+        {
+            ImGui.Separator();
+            renderer.DrawSettings();
+        }
+    }
+
+    private static Surface CreateSurface()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return Surface.Win32(window.Native!.Win32!.Value.Hwnd, PhysicalWidth, PhysicalHeight);
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            return Surface.Apple(CocoaHelper.CreateLayer(window.Native!.Cocoa!.Value), PhysicalWidth, PhysicalHeight);
+        }
+
+        if (window.Native!.Wayland is (nint display, nint surface))
+        {
+            return Surface.Wayland(display, surface, PhysicalWidth, PhysicalHeight);
+        }
+
+        return Surface.Xlib(window.Native.X11!.Value.Display, (nint)window.Native.X11.Value.Window, PhysicalWidth, PhysicalHeight);
     }
 }

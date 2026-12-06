@@ -1,4 +1,4 @@
-static const float Pi = 3.14159265;
+﻿static const float PI = 3.14159265359;
 static const float3 SkyHorizon = float3(0.76, 0.87, 0.99);
 static const float3 LightDir = normalize(float3(0.55, 0.78, 0.35));
 
@@ -7,11 +7,9 @@ struct VSInput
     float3 Position : POSITION0;
 
     float3 Normal : NORMAL0;
-
-    uint InstanceId : SV_InstanceID;
 };
 
-struct FSInput
+struct VSOutput
 {
     float4 Position : SV_POSITION;
 
@@ -62,8 +60,7 @@ struct Constants
 
     property float3 CameraPosition
     {
-        get
-        {
+        get {
             return CameraPositionAndPadding.xyz;
         }
     }
@@ -96,7 +93,7 @@ float3 EvaluateLight(float3 normal, float3 viewDir, float3 lightDir, float3 ligh
     float a = roughness * roughness;
     float a2 = a * a;
     float denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
-    float d = a2 / max(Pi * denom * denom, 1e-4);
+    float d = a2 / max(PI * denom * denom, 1e-4);
 
     float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
     float gv = ndotv / (ndotv * (1.0 - k) + k);
@@ -105,12 +102,12 @@ float3 EvaluateLight(float3 normal, float3 viewDir, float3 lightDir, float3 ligh
     float3 f0 = lerp(float3(0.04), baseColor, metallic);
     float3 f = f0 + (1.0 - f0) * pow(1.0 - vdoth, 5.0);
     float3 specular = (d * gv * gl * f) / max(4.0 * ndotv * ndotl, 1e-4);
-    float3 diffuse = (1.0 - f) * (1.0 - metallic) * baseColor / Pi;
+    float3 diffuse = (1.0 - f) * (1.0 - metallic) * baseColor / PI;
 
     return (diffuse + specular) * lightColor * ndotl;
 }
 
-float3 ACESFilm(float3 x)
+float3 AcesFilm(float3 x)
 {
     float3 a = x * (x * 2.51 + 0.03);
     float3 b = x * (x * 2.43 + 0.59) + 0.14;
@@ -119,14 +116,14 @@ float3 ACESFilm(float3 x)
 }
 
 [shader("vertex")]
-FSInput VSMain(VSInput input)
+VSOutput MainVS(VSInput input, uint instanceId: SV_InstanceID)
 {
-    Instance instance = constants.Instances[input.InstanceId];
+    Instance instance = constants.Instances[instanceId];
     float4 worldPosition = mul(float4(input.Position, 1.0), instance.Model);
     float4 viewPosition = mul(worldPosition, constants.View);
     float4 previousWorldPosition = mul(float4(input.Position, 1.0), instance.PreviousModel);
 
-    FSInput output;
+    VSOutput output;
     output.Position = mul(viewPosition, constants.JitteredProjection);
     output.WorldPosition = worldPosition.xyz;
     output.WorldNormal = normalize(mul(input.Normal, (float3x3)instance.Model));
@@ -139,7 +136,7 @@ FSInput VSMain(VSInput input)
 }
 
 [shader("fragment")]
-FSOutput FSMain(FSInput input)
+FSOutput MainFS(VSOutput input)
 {
     float3 normal = normalize(input.WorldNormal);
     float3 viewDir = normalize(constants.CameraPosition - input.WorldPosition);
@@ -174,7 +171,7 @@ FSOutput FSMain(FSInput input)
         float3 linearFloor = EvaluateLight(normal, viewDir, LightDir, float3(2.4, 2.35, 2.25) * shadow, albedo, 0.0, 0.36);
         linearFloor += albedo * float3(0.38, 0.46, 0.60) * lerp(0.55, 1.0, shadow);
 
-        float3 mappedFloor = pow(ACESFilm(linearFloor), 1.0 / 2.2);
+        float3 mappedFloor = pow(AcesFilm(linearFloor), 1.0 / 2.2);
         float fade = saturate((length(p) - 7.0) / 11.0);
         srgbColor = lerp(mappedFloor, SkyHorizon, fade);
     }
@@ -221,7 +218,7 @@ FSOutput FSMain(FSInput input)
         float3 fresnel = f0 + (max(float3(1.0 - roughness), f0) - f0) * pow(1.0 - ndotv, 5.0);
         linearColor += SampleDaylightEnv(reflect(-viewDir, normal)) * fresnel * lerp(0.85, 0.32, panelMask) * groove;
 
-        srgbColor = pow(ACESFilm(linearColor), 1.0 / 2.2);
+        srgbColor = pow(AcesFilm(linearColor), 1.0 / 2.2);
     }
 
     float2 currentNdc = input.CurrentClip.xy / input.CurrentClip.w;

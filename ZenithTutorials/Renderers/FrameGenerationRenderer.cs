@@ -1,5 +1,11 @@
-﻿using Hexa.NET.ImGui;
+﻿using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Hexa.NET.ImGui;
+using Zenith.NET;
 using Zenith.NET.Extensions.Upscaling;
+using ZenithTutorials.Helpers;
+using Buffer = Zenith.NET.Buffer;
 
 namespace ZenithTutorials.Renderers;
 
@@ -16,22 +22,21 @@ internal unsafe class FrameGenerationRenderer : Renderer
     private readonly GraphicsPipeline pipeline;
     private readonly uint indexCount;
 
-    private FrameGeneration? frameGeneration;
-    private Texture? colorTexture;
-    private Texture? motionVectorsTexture;
-    private Texture? depthTexture;
+    private uint width;
+    private uint height;
+    private Texture colorTexture = null!;
+    private Texture motionVectorsTexture = null!;
+    private Texture depthTexture = null!;
     private Matrix4x4 previousViewProjection = Matrix4x4.Identity;
     private float elapsedSeconds;
-    private float deltaSeconds = 1.0f / 60.0f;
     private float motionSpeed = 1.0f;
     private uint frameIndex;
-    private bool showGeneratedFrame = true;
+    private bool isFrameGenerationEnabled = true;
     private bool isPaused;
+    private bool hasPendingReset;
 
     public FrameGenerationRenderer()
     {
-        App.Context.InitializeUpscaling();
-
         if (!App.Context.Capabilities.FrameGenerationSupported)
         {
             throw new PlatformNotSupportedException("Frame Generation is not supported by the selected device.");
@@ -40,17 +45,23 @@ internal unsafe class FrameGenerationRenderer : Renderer
         (GeometryHelper.BoxVertex[] vertices, uint[] indices) = GeometryHelper.CreateRoundedBox(7, new(0.5f), 0.058f);
         indexCount = (uint)indices.Length;
 
-        vertexBuffer = App.LoadBuffer(vertices, BufferUsages.Vertex);
-        indexBuffer = App.LoadBuffer(indices, BufferUsages.Index);
-        instanceBuffer = App.LoadBuffer(instances, BufferUsages.StorageReadOnly);
-        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
+        vertexBuffer = App.CreateBuffer<GeometryHelper.BoxVertex>(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
+        instanceBuffer = App.Context.CreateBuffer(new()
+        {
+            SizeInBytes = (uint)(sizeof(Instance) * instances.Length),
+            StrideInBytes = (uint)sizeof(Instance),
+            Usages = BufferUsages.StorageReadOnly,
+            Residency = MemoryResidency.CpuWriteOnly
+        });
+        constantBuffer = App.CreateConstantBuffer<Constants>();
 
         InputLayout inputLayout = new();
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Position });
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Normal });
 
-        using Shader vertexShader = App.LoadShader("FrameGeneration.slang", "VSMain");
-        using Shader fragmentShader = App.LoadShader("FrameGeneration.slang", "FSMain");
+        using Shader vertexShader = App.LoadShader("FrameGeneration.slang", "MainVS");
+        using Shader fragmentShader = App.LoadShader("FrameGeneration.slang", "MainFS");
 
         pipeline = App.Context.CreateGraphicsPipeline(new()
         {
@@ -60,7 +71,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
             PrimitiveTopology = PrimitiveTopology.TriangleList,
             AttachmentFormats = new()
             {
-                ColorFormats = [PixelFormat.R16G16B16A16Float, PixelFormat.R16G16Float],
+                ColorFormats = [App.ColorFormat, PixelFormat.R16G16Float],
                 DepthStencilFormat = PixelFormat.D32Float,
                 SampleCount = SampleCount.Count1
             },
@@ -71,53 +82,41 @@ internal unsafe class FrameGenerationRenderer : Renderer
                 Blend = BlendState.Opaque()
             }
         });
+
+        Resize(App.PhysicalWidth, App.PhysicalHeight);
     }
+
+    public override bool HasSettings => true;
+
+    public override bool IsFrameGenerationEnabled => isFrameGenerationEnabled;
+
+    public override Texture Output => colorTexture;
 
     public override void Update(double deltaSeconds)
     {
-        this.deltaSeconds = Math.Max((float)deltaSeconds, 1e-4f);
-
         if (!isPaused)
         {
-            elapsedSeconds += this.deltaSeconds * motionSpeed;
+            elapsedSeconds += Math.Max((float)deltaSeconds, 0.0001f) * motionSpeed;
         }
     }
 
-    public override void DrawUI()
+    public override void DrawSettings()
     {
-        ImGui.SetNextWindowPos(new(10.0f, 92.0f), ImGuiCond.Always, Vector2.Zero);
-
-        if (ImGui.Begin("Frame Generation", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings))
+        if (ImGui.Checkbox("Frame Generation", ref isFrameGenerationEnabled))
         {
-            ImGui.Checkbox("Show Generated Frame", ref showGeneratedFrame);
-            ImGui.Checkbox("Pause Motion", ref isPaused);
-            ImGui.SliderFloat("Motion Speed", ref motionSpeed, 0.2f, 3.0f);
+            hasPendingReset = true;
         }
 
-        ImGui.End();
+        ImGui.Checkbox("Pause", ref isPaused);
+        ImGui.SliderFloat("Motion Speed", ref motionSpeed, 0.2f, 3.0f);
     }
 
-    public override void Render(CommandBuffer commandBuffer, Texture drawable)
+    public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
     {
-        bool reset = frameIndex is 0;
+        commandBuffer.BeginDebugEvent("Frame Generation Scene");
 
-        if (frameGeneration is null)
-        {
-            FrameGenerationDesc desc = new()
-            {
-                Format = PixelFormat.R16G16B16A16Float,
-                RenderWidth = App.Width,
-                RenderHeight = App.Height,
-                OutputWidth = App.Width,
-                OutputHeight = App.Height
-            };
-
-            frameGeneration = App.Context.CreateFrameGeneration(desc);
-            colorTexture = CreateRenderTarget(PixelFormat.R16G16B16A16Float, App.Width, App.Height, TextureUsages.ColorAttachment | TextureUsages.UpscalingInput);
-            motionVectorsTexture = CreateRenderTarget(PixelFormat.R16G16Float, App.Width, App.Height, TextureUsages.ColorAttachment | TextureUsages.UpscalingInput);
-            depthTexture = CreateRenderTarget(PixelFormat.D32Float, App.Width, App.Height, TextureUsages.DepthStencilAttachment | TextureUsages.UpscalingInput);
-            reset = true;
-        }
+        bool reset = frameIndex is 0 || hasPendingReset;
+        hasPendingReset = false;
 
         Vector3 cameraPosition = new(0.0f, 3.9f, 7.6f);
         Matrix4x4 view = Matrix4x4.CreateLookAt(cameraPosition, new(0.0f, 0.65f, 0.0f), Vector3.UnitY);
@@ -146,16 +145,15 @@ internal unsafe class FrameGenerationRenderer : Renderer
             SizeInBytes = (uint)sizeof(Constants)
         });
 
-        TextureLayout previousLayout = reset ? TextureLayout.Undefined : TextureLayout.Sampled;
-        commandBuffer.Transition(colorTexture!, default, previousLayout, TextureLayout.ColorAttachment);
-        commandBuffer.Transition(motionVectorsTexture!, default, previousLayout, TextureLayout.ColorAttachment);
-        commandBuffer.Transition(depthTexture!, default, previousLayout, TextureLayout.DepthStencilAttachment);
+        commandBuffer.Transition(colorTexture, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
+        commandBuffer.Transition(motionVectorsTexture, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
+        commandBuffer.Transition(depthTexture, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
 
         commandBuffer.BeginRenderPass(
         [
-            ColorAttachment.Clear(colorTexture!, new(0.15f, 0.18f, 0.25f, 1.0f)),
-            ColorAttachment.Clear(motionVectorsTexture!, Vector4.Zero)
-        ], DepthStencilAttachment.Clear(depthTexture!, 1.0f, 0));
+            ColorAttachment.Clear(colorTexture, new(0.15f, 0.18f, 0.25f, 1.0f)),
+            ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)
+        ], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
@@ -166,37 +164,47 @@ internal unsafe class FrameGenerationRenderer : Renderer
 
         commandBuffer.EndRenderPass();
 
-        commandBuffer.Transition(colorTexture!, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
-        commandBuffer.Transition(motionVectorsTexture!, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
-        commandBuffer.Transition(depthTexture!, default, TextureLayout.DepthStencilAttachment, TextureLayout.Sampled);
+        commandBuffer.Transition(colorTexture, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
+        commandBuffer.Transition(motionVectorsTexture, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
+        commandBuffer.Transition(depthTexture, default, TextureLayout.DepthStencilAttachment, TextureLayout.Sampled);
 
-        frameGeneration.Dispatch(commandBuffer, new()
-        {
-            Color = colorTexture!,
-            Depth = depthTexture!,
-            MotionVectors = motionVectorsTexture!,
-            JitterOffset = Vector2.Zero,
-            View = view,
-            Projection = projection,
-            DeltaTimeInSeconds = deltaSeconds,
-            Reset = reset
-        });
-
-        App.PresentTexture(commandBuffer, drawable, reset || !showGeneratedFrame ? colorTexture! : frameGeneration.Output, true);
+        commandBuffer.EndDebugEvent();
 
         previousViewProjection = viewProjection;
         frameIndex++;
+
+        if (!isFrameGenerationEnabled)
+        {
+            return null;
+        }
+
+        return new()
+        {
+            Depth = depthTexture,
+            MotionVectors = motionVectorsTexture,
+            Hudless = colorTexture,
+            JitterOffset = Vector2.Zero,
+            View = view,
+            Projection = projection,
+            DeltaTimeInSeconds = Math.Max((float)deltaSeconds, 0.0001f),
+            Reset = reset
+        };
     }
 
-    public override void Resize(uint width, uint height)
+    public override void Resize(uint targetWidth, uint targetHeight)
     {
-        DestroyUpscalingResources();
-        frameIndex = 0;
+        if (width == targetWidth && height == targetHeight)
+        {
+            return;
+        }
+
+        DestroyResources();
+        CreateResources(targetWidth, targetHeight);
     }
 
     protected override void Destroy()
     {
-        DestroyUpscalingResources();
+        DestroyResources();
 
         pipeline?.Dispose();
         constantBuffer?.Dispose();
@@ -263,34 +271,51 @@ internal unsafe class FrameGenerationRenderer : Renderer
         return casters;
     }
 
-    private void DestroyUpscalingResources()
+    private void CreateResources(uint targetWidth, uint targetHeight)
     {
-        depthTexture?.Dispose();
-        depthTexture = null;
+        width = targetWidth;
+        height = targetHeight;
 
-        motionVectorsTexture?.Dispose();
-        motionVectorsTexture = null;
+        colorTexture = CreateColorTarget(App.ColorFormat, targetWidth, targetHeight);
+        motionVectorsTexture = CreateColorTarget(PixelFormat.R16G16Float, targetWidth, targetHeight);
+        depthTexture = CreateDepthTarget(targetWidth, targetHeight);
 
-        colorTexture?.Dispose();
-        colorTexture = null;
-
-        frameGeneration?.Dispose();
-        frameGeneration = null;
+        frameIndex = 0;
+        hasPendingReset = false;
     }
 
-    private static Texture CreateRenderTarget(PixelFormat format, uint width, uint height, TextureUsages usages)
+    private void DestroyResources()
     {
-        return App.Context.CreateTexture(new()
+        depthTexture?.Dispose();
+        depthTexture = null!;
+        motionVectorsTexture?.Dispose();
+        motionVectorsTexture = null!;
+        colorTexture?.Dispose();
+        colorTexture = null!;
+
+        width = 0;
+        height = 0;
+        frameIndex = 0;
+        hasPendingReset = false;
+    }
+
+    private static Texture CreateColorTarget(PixelFormat format, uint width, uint height)
+    {
+        TextureDesc desc = TextureDesc.ColorAttachment(format, width, height, 1, SampleCount.Count1);
+
+        return App.Context.CreateTexture(desc with
         {
-            Type = TextureType.Texture2D,
-            Format = format,
-            Width = width,
-            Height = height,
-            Depth = 1,
-            MipLevels = 1,
-            ArrayLayers = 1,
-            SampleCount = SampleCount.Count1,
-            Usages = usages
+            Usages = desc.Usages | TextureUsages.UpscalingInput
+        });
+    }
+
+    private static Texture CreateDepthTarget(uint width, uint height)
+    {
+        TextureDesc desc = TextureDesc.DepthStencilAttachment(PixelFormat.D32Float, width, height, SampleCount.Count1);
+
+        return App.Context.CreateTexture(desc with
+        {
+            Usages = desc.Usages | TextureUsages.UpscalingInput
         });
     }
 

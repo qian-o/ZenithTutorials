@@ -1,5 +1,11 @@
-﻿using Hexa.NET.ImGui;
+﻿using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Hexa.NET.ImGui;
+using Zenith.NET;
 using Zenith.NET.Extensions.Upscaling;
+using ZenithTutorials.Helpers;
+using Buffer = Zenith.NET.Buffer;
 
 namespace ZenithTutorials.Renderers;
 
@@ -13,25 +19,29 @@ internal unsafe class SuperResolutionRenderer : Renderer
     private readonly Buffer indexBuffer;
     private readonly Buffer instanceBuffer;
     private readonly Buffer constantBuffer;
+    private readonly Buffer comparisonConstantBuffer;
     private readonly GraphicsPipeline pipeline;
     private readonly uint indexCount;
 
+    private uint width;
+    private uint height;
+    private uint renderWidth;
+    private uint renderHeight;
     private SuperResolution? superResolution;
-    private Texture? colorTexture;
-    private Texture? motionVectorsTexture;
-    private Texture? depthTexture;
+    private Texture colorTexture = null!;
+    private Texture motionVectorsTexture = null!;
+    private Texture depthTexture = null!;
+    private Texture? comparisonTexture;
     private Matrix4x4 previousViewProjection = Matrix4x4.Identity;
-    private UpscalingQuality quality = UpscalingQuality.Quality;
+    private UpscalingQuality? quality = UpscalingQuality.Quality;
     private float elapsedSeconds;
-    private float deltaSeconds = 1.0f / 60.0f;
+    private float splitRatio = 0.5f;
     private uint frameIndex;
-    private bool isUpscalingEnabled = true;
-    private bool pendingHistoryReset;
+    private bool isComparisonEnabled = true;
+    private bool isDraggingSplit;
 
     public SuperResolutionRenderer()
     {
-        App.Context.InitializeUpscaling();
-
         if (!App.Context.Capabilities.SuperResolutionSupported)
         {
             throw new PlatformNotSupportedException("Super Resolution is not supported by the selected device.");
@@ -40,17 +50,24 @@ internal unsafe class SuperResolutionRenderer : Renderer
         (GeometryHelper.BoxVertex[] vertices, uint[] indices) = GeometryHelper.CreateRoundedBox(7, new(0.5f), 0.058f);
         indexCount = (uint)indices.Length;
 
-        vertexBuffer = App.LoadBuffer(vertices, BufferUsages.Vertex);
-        indexBuffer = App.LoadBuffer(indices, BufferUsages.Index);
-        instanceBuffer = App.LoadBuffer(instances, BufferUsages.StorageReadOnly);
-        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
+        vertexBuffer = App.CreateBuffer<GeometryHelper.BoxVertex>(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
+        instanceBuffer = App.Context.CreateBuffer(new()
+        {
+            SizeInBytes = (uint)(sizeof(Instance) * instances.Length),
+            StrideInBytes = (uint)sizeof(Instance),
+            Usages = BufferUsages.StorageReadOnly,
+            Residency = MemoryResidency.CpuWriteOnly
+        });
+        constantBuffer = App.CreateConstantBuffer<Constants>();
+        comparisonConstantBuffer = App.CreateConstantBuffer<Constants>();
 
         InputLayout inputLayout = new();
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Position });
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Normal });
 
-        using Shader vertexShader = App.LoadShader("SuperResolution.slang", "VSMain");
-        using Shader fragmentShader = App.LoadShader("SuperResolution.slang", "FSMain");
+        using Shader vertexShader = App.LoadShader("SuperResolution.slang", "MainVS");
+        using Shader fragmentShader = App.LoadShader("SuperResolution.slang", "MainFS");
 
         pipeline = App.Context.CreateGraphicsPipeline(new()
         {
@@ -71,72 +88,77 @@ internal unsafe class SuperResolutionRenderer : Renderer
                 Blend = BlendState.Opaque()
             }
         });
+
+        Resize(App.PhysicalWidth, App.PhysicalHeight);
     }
+
+    public override bool HasSettings => true;
+
+    public override Texture Output => superResolution?.Output ?? colorTexture;
 
     public override void Update(double deltaSeconds)
     {
-        this.deltaSeconds = Math.Max((float)deltaSeconds, 1e-4f);
-        elapsedSeconds += this.deltaSeconds;
+        elapsedSeconds += Math.Max((float)deltaSeconds, 0.0001f);
+    }
+
+    public override void DrawSettings()
+    {
+        int qualityIndex = quality is UpscalingQuality activeQuality ? (int)activeQuality + 1 : 0;
+        if (ImGui.Combo("Quality", ref qualityIndex, "Off\0Native\0Quality\0Balanced\0Performance\0Ultra Performance\0"))
+        {
+            UpscalingQuality? selectedQuality = qualityIndex is 0 ? null : (UpscalingQuality)(qualityIndex - 1);
+            if (quality != selectedQuality)
+            {
+                quality = selectedQuality;
+
+                App.Context.GraphicsQueue.Timeline.Signal().Wait();
+
+                uint targetWidth = width;
+                uint targetHeight = height;
+
+                DestroyResources();
+                CreateResources(targetWidth, targetHeight);
+            }
+        }
+
+        ImGui.BeginDisabled(superResolution is null);
+
+        if (ImGui.Checkbox("Compare", ref isComparisonEnabled) && !isComparisonEnabled)
+        {
+            isDraggingSplit = false;
+        }
+
+        ImGui.EndDisabled();
+
+        ImGui.Text($"Render: {renderWidth}x{renderHeight} -> {width}x{height}");
     }
 
     public override void DrawUI()
     {
-        ImGui.SetNextWindowPos(new(10.0f, 92.0f), ImGuiCond.Always, Vector2.Zero);
-
-        if (ImGui.Begin("Super Resolution", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings))
+        if (isComparisonEnabled && superResolution is not null && comparisonTexture is not null)
         {
-            if (ImGui.Checkbox("Enable Super Resolution", ref isUpscalingEnabled) && isUpscalingEnabled)
-            {
-                pendingHistoryReset = true;
-            }
-
-            int qualityIndex = (int)quality;
-            if (ImGui.Combo("Quality", ref qualityIndex, "Native\0Quality\0Balanced\0Performance\0Ultra Performance\0"))
-            {
-                UpscalingQuality selectedQuality = (UpscalingQuality)qualityIndex;
-                if (quality != selectedQuality)
-                {
-                    quality = selectedQuality;
-
-                    App.Context.GraphicsQueue.Timeline.Signal().Wait();
-
-                    DestroyUpscalingResources();
-                    frameIndex = 0;
-                    pendingHistoryReset = false;
-                }
-            }
-
-            if (superResolution is not null)
-            {
-                ImGui.Text($"Render: {superResolution.Desc.RenderWidth}x{superResolution.Desc.RenderHeight} -> {App.Width}x{App.Height}");
-            }
+            ImGuiHelper.SplitComparison(comparisonTexture, "Raw Input", superResolution.Output, "Super Resolution", ref splitRatio, ref isDraggingSplit);
         }
-
-        ImGui.End();
+        else
+        {
+            isDraggingSplit = false;
+            base.DrawUI();
+        }
     }
 
-    public override void Render(CommandBuffer commandBuffer, Texture drawable)
+    public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
     {
+        commandBuffer.BeginDebugEvent("Super Resolution");
+
         bool reset = frameIndex is 0;
-
-        if (superResolution is null)
-        {
-            SuperResolutionDesc desc = SuperResolutionDesc.Preset(PixelFormat.R16G16B16A16Float, App.Width, App.Height, quality);
-
-            superResolution = App.Context.CreateSuperResolution(desc);
-            colorTexture = CreateRenderTarget(PixelFormat.R16G16B16A16Float, desc.RenderWidth, desc.RenderHeight, TextureUsages.ColorAttachment | TextureUsages.UpscalingInput);
-            motionVectorsTexture = CreateRenderTarget(PixelFormat.R16G16Float, desc.RenderWidth, desc.RenderHeight, TextureUsages.ColorAttachment | TextureUsages.UpscalingInput);
-            depthTexture = CreateRenderTarget(PixelFormat.D32Float, desc.RenderWidth, desc.RenderHeight, TextureUsages.DepthStencilAttachment | TextureUsages.UpscalingInput);
-            reset = true;
-        }
 
         Vector3 cameraPosition = new(7.0f * MathF.Sin(elapsedSeconds * 0.22f), 3.1f, 7.0f * MathF.Cos(elapsedSeconds * 0.22f));
         Matrix4x4 view = Matrix4x4.CreateLookAt(cameraPosition, new(0.0f, 0.75f, 0.0f), Vector3.UnitY);
         Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), App.AspectRatio, 0.1f, 100.0f);
         Matrix4x4 viewProjection = view * projection;
 
-        Vector2 jitterOffset = isUpscalingEnabled ? UpscalingHelper.JitterOffset(frameIndex, superResolution.Desc) : Vector2.Zero;
-        Matrix4x4 jitteredProjection = isUpscalingEnabled ? UpscalingHelper.JitterProjection(projection, jitterOffset, superResolution.Desc) : projection;
+        Vector2 jitterOffset = superResolution is not null ? UpscalingHelper.JitterOffset(frameIndex, superResolution.Desc) : Vector2.Zero;
+        Matrix4x4 jitteredProjection = superResolution is not null ? UpscalingHelper.JitterProjection(projection, jitterOffset, superResolution.Desc) : projection;
 
         if (reset)
         {
@@ -162,16 +184,15 @@ internal unsafe class SuperResolutionRenderer : Renderer
             SizeInBytes = (uint)sizeof(Constants)
         });
 
-        TextureLayout previousLayout = reset ? TextureLayout.Undefined : TextureLayout.Sampled;
-        commandBuffer.Transition(colorTexture!, default, previousLayout, TextureLayout.ColorAttachment);
-        commandBuffer.Transition(motionVectorsTexture!, default, previousLayout, TextureLayout.ColorAttachment);
-        commandBuffer.Transition(depthTexture!, default, previousLayout, TextureLayout.DepthStencilAttachment);
+        commandBuffer.Transition(colorTexture, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
+        commandBuffer.Transition(motionVectorsTexture, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
+        commandBuffer.Transition(depthTexture, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
 
         commandBuffer.BeginRenderPass(
         [
-            ColorAttachment.Clear(colorTexture!, new(0.76f, 0.87f, 0.99f, 1.0f)),
-            ColorAttachment.Clear(motionVectorsTexture!, Vector4.Zero)
-        ], DepthStencilAttachment.Clear(depthTexture!, 1.0f, 0));
+            ColorAttachment.Clear(colorTexture, new(0.76f, 0.87f, 0.99f, 1.0f)),
+            ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)
+        ], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
@@ -182,47 +203,81 @@ internal unsafe class SuperResolutionRenderer : Renderer
 
         commandBuffer.EndRenderPass();
 
-        commandBuffer.Transition(colorTexture!, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
-        commandBuffer.Transition(motionVectorsTexture!, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
-        commandBuffer.Transition(depthTexture!, default, TextureLayout.DepthStencilAttachment, TextureLayout.Sampled);
+        commandBuffer.Transition(colorTexture, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
+        commandBuffer.Transition(motionVectorsTexture, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
+        commandBuffer.Transition(depthTexture, default, TextureLayout.DepthStencilAttachment, TextureLayout.Sampled);
 
-        if (isUpscalingEnabled)
+        if (superResolution is not null)
         {
             superResolution.Dispatch(commandBuffer, new()
             {
-                Color = colorTexture!,
-                Depth = depthTexture!,
-                MotionVectors = motionVectorsTexture!,
+                Color = colorTexture,
+                Depth = depthTexture,
+                MotionVectors = motionVectorsTexture,
                 JitterOffset = jitterOffset,
                 Projection = projection,
-                DeltaTimeInSeconds = deltaSeconds,
-                Reset = reset || pendingHistoryReset
+                DeltaTimeInSeconds = Math.Max((float)deltaSeconds, 0.0001f),
+                Reset = reset
             });
-            pendingHistoryReset = false;
 
-            App.PresentTexture(commandBuffer, drawable, superResolution.Output, true);
+            if (isComparisonEnabled && comparisonTexture is not null)
+            {
+                Constants comparisonConstants = constants with { JitteredProjection = projection };
+
+                comparisonConstantBuffer.Upload(0, new()
+                {
+                    Pointer = (nint)(&comparisonConstants),
+                    SizeInBytes = (uint)sizeof(Constants)
+                });
+
+                commandBuffer.Transition(comparisonTexture, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
+                commandBuffer.Transition(motionVectorsTexture, default, TextureLayout.Sampled, TextureLayout.ColorAttachment);
+                commandBuffer.Transition(depthTexture, default, TextureLayout.Sampled, TextureLayout.DepthStencilAttachment);
+
+                commandBuffer.BeginRenderPass(
+                [
+                    ColorAttachment.Clear(comparisonTexture, new(0.76f, 0.87f, 0.99f, 1.0f)),
+                    ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)
+                ], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
+
+                commandBuffer.SetPipeline(pipeline);
+                commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
+                commandBuffer.SetIndexBuffer(indexBuffer, 0, IndexFormat.UInt32);
+                commandBuffer.SetConstantBuffer(comparisonConstantBuffer, 0);
+
+                commandBuffer.DrawIndexed(indexCount, InstanceCount, 0, 0, 0);
+
+                commandBuffer.EndRenderPass();
+
+                commandBuffer.Transition(comparisonTexture, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
+            }
         }
-        else
-        {
-            App.PresentTexture(commandBuffer, drawable, colorTexture!, true);
-        }
+
+        commandBuffer.EndDebugEvent();
 
         previousViewProjection = viewProjection;
         frameIndex++;
+
+        return null;
     }
 
-    public override void Resize(uint width, uint height)
+    public override void Resize(uint targetWidth, uint targetHeight)
     {
-        DestroyUpscalingResources();
-        frameIndex = 0;
-        pendingHistoryReset = false;
+        if (width == targetWidth && height == targetHeight)
+        {
+            return;
+        }
+
+        DestroyResources();
+        CreateResources(targetWidth, targetHeight);
     }
 
     protected override void Destroy()
     {
-        DestroyUpscalingResources();
+        DestroyResources();
 
         pipeline?.Dispose();
+        comparisonConstantBuffer?.Dispose();
         constantBuffer?.Dispose();
         instanceBuffer?.Dispose();
         indexBuffer?.Dispose();
@@ -292,34 +347,74 @@ internal unsafe class SuperResolutionRenderer : Renderer
         return casters;
     }
 
-    private void DestroyUpscalingResources()
+    private void CreateResources(uint targetWidth, uint targetHeight)
     {
-        depthTexture?.Dispose();
-        depthTexture = null;
+        width = targetWidth;
+        height = targetHeight;
 
-        motionVectorsTexture?.Dispose();
-        motionVectorsTexture = null;
+        if (quality is UpscalingQuality activeQuality)
+        {
+            SuperResolutionDesc desc = SuperResolutionDesc.Preset(PixelFormat.R16G16B16A16Float, targetWidth, targetHeight, activeQuality);
 
-        colorTexture?.Dispose();
-        colorTexture = null;
+            superResolution = App.Context.CreateSuperResolution(desc);
+            renderWidth = desc.RenderWidth;
+            renderHeight = desc.RenderHeight;
+        }
+        else
+        {
+            renderWidth = targetWidth;
+            renderHeight = targetHeight;
+        }
 
-        superResolution?.Dispose();
-        superResolution = null;
+        colorTexture = CreateColorTarget(PixelFormat.R16G16B16A16Float, renderWidth, renderHeight);
+        motionVectorsTexture = CreateColorTarget(PixelFormat.R16G16Float, renderWidth, renderHeight);
+        depthTexture = CreateDepthTarget(renderWidth, renderHeight);
+
+        if (superResolution is not null)
+        {
+            comparisonTexture = App.Context.CreateTexture(TextureDesc.ColorAttachment(PixelFormat.R16G16B16A16Float, renderWidth, renderHeight, 1, SampleCount.Count1));
+        }
+
+        frameIndex = 0;
     }
 
-    private static Texture CreateRenderTarget(PixelFormat format, uint width, uint height, TextureUsages usages)
+    private void DestroyResources()
     {
-        return App.Context.CreateTexture(new()
+        comparisonTexture?.Dispose();
+        comparisonTexture = null;
+        depthTexture?.Dispose();
+        depthTexture = null!;
+        motionVectorsTexture?.Dispose();
+        motionVectorsTexture = null!;
+        colorTexture?.Dispose();
+        colorTexture = null!;
+        superResolution?.Dispose();
+        superResolution = null;
+
+        width = 0;
+        height = 0;
+        renderWidth = 0;
+        renderHeight = 0;
+        frameIndex = 0;
+    }
+
+    private static Texture CreateColorTarget(PixelFormat format, uint width, uint height)
+    {
+        TextureDesc desc = TextureDesc.ColorAttachment(format, width, height, 1, SampleCount.Count1);
+
+        return App.Context.CreateTexture(desc with
         {
-            Type = TextureType.Texture2D,
-            Format = format,
-            Width = width,
-            Height = height,
-            Depth = 1,
-            MipLevels = 1,
-            ArrayLayers = 1,
-            SampleCount = SampleCount.Count1,
-            Usages = usages
+            Usages = desc.Usages | TextureUsages.UpscalingInput
+        });
+    }
+
+    private static Texture CreateDepthTarget(uint width, uint height)
+    {
+        TextureDesc desc = TextureDesc.DepthStencilAttachment(PixelFormat.D32Float, width, height, SampleCount.Count1);
+
+        return App.Context.CreateTexture(desc with
+        {
+            Usages = desc.Usages | TextureUsages.UpscalingInput
         });
     }
 

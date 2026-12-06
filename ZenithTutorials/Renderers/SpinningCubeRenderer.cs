@@ -1,4 +1,11 @@
-﻿namespace ZenithTutorials.Renderers;
+﻿using System.Numerics;
+using System.Runtime.InteropServices;
+using Zenith.NET;
+using Zenith.NET.Extensions.Upscaling;
+using ZenithTutorials.Helpers;
+using Buffer = Zenith.NET.Buffer;
+
+namespace ZenithTutorials.Renderers;
 
 internal unsafe class SpinningCubeRenderer : Renderer
 {
@@ -8,7 +15,9 @@ internal unsafe class SpinningCubeRenderer : Renderer
     private readonly GraphicsPipeline pipeline;
     private readonly uint indexCount;
 
-    private Texture? depthTexture;
+    private uint width;
+    private uint height;
+    private Texture depthStencil = null!;
     private float elapsedSeconds = 0.55f;
 
     public SpinningCubeRenderer()
@@ -16,16 +25,16 @@ internal unsafe class SpinningCubeRenderer : Renderer
         (GeometryHelper.BoxVertex[] vertices, uint[] indices) = GeometryHelper.CreateRoundedBox(8, new(0.62f), 0.072f);
         indexCount = (uint)indices.Length;
 
-        vertexBuffer = App.LoadBuffer(vertices, BufferUsages.Vertex);
-        indexBuffer = App.LoadBuffer(indices, BufferUsages.Index);
-        constantBuffer = App.LoadBuffer([new Constants()], BufferUsages.Constant);
+        vertexBuffer = App.CreateBuffer<GeometryHelper.BoxVertex>(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
+        constantBuffer = App.CreateConstantBuffer<Constants>();
 
         InputLayout inputLayout = new();
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Position });
         inputLayout.Add(new() { Format = ElementFormat.Float3, Semantic = ElementSemantic.Normal });
 
-        using Shader vertexShader = App.LoadShader("SpinningCube.slang", "VSMain");
-        using Shader fragmentShader = App.LoadShader("SpinningCube.slang", "FSMain");
+        using Shader vertexShader = App.LoadShader("SpinningCube.slang", "MainVS");
+        using Shader fragmentShader = App.LoadShader("SpinningCube.slang", "MainFS");
 
         pipeline = App.Context.CreateGraphicsPipeline(new()
         {
@@ -36,7 +45,7 @@ internal unsafe class SpinningCubeRenderer : Renderer
             AttachmentFormats = new()
             {
                 ColorFormats = [App.ColorFormat],
-                DepthStencilFormat = PixelFormat.D32FloatS8UInt,
+                DepthStencilFormat = PixelFormat.D32Float,
                 SampleCount = SampleCount.Count1
             },
             RenderState = new()
@@ -47,12 +56,17 @@ internal unsafe class SpinningCubeRenderer : Renderer
             }
         });
 
-        Update(0.0);
+        Resize(App.PhysicalWidth, App.PhysicalHeight);
     }
 
     public override void Update(double deltaSeconds)
     {
         elapsedSeconds += (float)deltaSeconds;
+    }
+
+    public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
+    {
+        commandBuffer.BeginDebugEvent("Spinning Cube");
 
         Vector3 cameraPosition = new(0.0f, 1.05f, 2.65f);
 
@@ -69,18 +83,10 @@ internal unsafe class SpinningCubeRenderer : Renderer
             Pointer = (nint)(&constants),
             SizeInBytes = (uint)sizeof(Constants)
         });
-    }
 
-    public override void Render(CommandBuffer commandBuffer, Texture drawable)
-    {
-        if (depthTexture is null)
-        {
-            depthTexture = App.Context.CreateTexture(TextureDesc.DepthStencilAttachment(PixelFormat.D32FloatS8UInt, App.Width, App.Height, SampleCount.Count1));
+        commandBuffer.Transition(depthStencil, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
 
-            commandBuffer.Transition(depthTexture, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
-        }
-
-        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, App.ClearColor)], DepthStencilAttachment.Clear(depthStencil, 1.0f, 0));
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
@@ -90,16 +96,25 @@ internal unsafe class SpinningCubeRenderer : Renderer
         commandBuffer.DrawIndexed(indexCount, 1, 0, 0, 0);
 
         commandBuffer.EndRenderPass();
+        commandBuffer.EndDebugEvent();
+
+        return null;
     }
 
-    public override void Resize(uint width, uint height)
+    public override void Resize(uint targetWidth, uint targetHeight)
     {
-        DestroyDepthTexture();
+        if (width == targetWidth && height == targetHeight)
+        {
+            return;
+        }
+
+        DestroyResources();
+        CreateResources(targetWidth, targetHeight);
     }
 
     protected override void Destroy()
     {
-        DestroyDepthTexture();
+        DestroyResources();
 
         pipeline?.Dispose();
         constantBuffer?.Dispose();
@@ -107,10 +122,21 @@ internal unsafe class SpinningCubeRenderer : Renderer
         vertexBuffer?.Dispose();
     }
 
-    private void DestroyDepthTexture()
+    private void CreateResources(uint targetWidth, uint targetHeight)
     {
-        depthTexture?.Dispose();
-        depthTexture = null;
+        width = targetWidth;
+        height = targetHeight;
+
+        depthStencil = App.Context.CreateTexture(TextureDesc.DepthStencilAttachment(PixelFormat.D32Float, targetWidth, targetHeight, SampleCount.Count1));
+    }
+
+    private void DestroyResources()
+    {
+        depthStencil?.Dispose();
+        depthStencil = null!;
+
+        width = 0;
+        height = 0;
     }
 }
 

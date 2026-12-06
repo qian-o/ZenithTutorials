@@ -1,5 +1,8 @@
-﻿using Hexa.NET.ImGui;
+﻿using System.Numerics;
+using Hexa.NET.ImGui;
+using Zenith.NET;
 using Zenith.NET.Extensions.ImGui;
+using Zenith.NET.Extensions.Upscaling;
 
 namespace ZenithTutorials.Renderers;
 
@@ -24,13 +27,13 @@ internal unsafe class ImGuiRenderer : Renderer
 
     public ImGuiRenderer()
     {
-        texture = App.LoadTexture("shoko.png", false, false);
+        texture = App.LoadTexture("shoko.png", srgb: false, generateMipmaps: false);
         Array.Fill(frameTimesInMilliseconds, 16.67f);
     }
 
     public override void Update(double deltaSeconds)
     {
-        float clampedDeltaSeconds = Math.Max((float)deltaSeconds, 1e-4f);
+        float clampedDeltaSeconds = Math.Max((float)deltaSeconds, 0.0001f);
         frameTimeInMilliseconds = clampedDeltaSeconds * 1000.0f;
         frameTimesInMilliseconds[frameTimeIndex] = frameTimeInMilliseconds;
         frameTimeIndex = (frameTimeIndex + 1) % frameTimesInMilliseconds.Length;
@@ -45,9 +48,9 @@ internal unsafe class ImGuiRenderer : Renderer
     {
         DrawHarmonograph();
 
-        ImGui.SetNextWindowPos(new(32.0f, 96.0f), ImGuiCond.Once);
+        ImGui.SetNextWindowPos(new(10.0f, 84.0f), ImGuiCond.Once);
 
-        if (ImGui.Begin("ImGui Showcase", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings))
+        if (ImGui.Begin("ImGui Showcase", ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.SeparatorText("Harmonograph");
             ImGui.ColorEdit3("Accent", ref accentColor);
@@ -66,7 +69,7 @@ internal unsafe class ImGuiRenderer : Renderer
             ImGui.SeparatorText("Texture Binding");
             ImGui.SliderFloat("Preview Width", ref previewWidth, 120.0f, 260.0f);
 
-            float previewHeight = previewWidth * texture.Desc.Height / texture.Desc.Width;
+            float previewHeight = (previewWidth * texture.Desc.Height) / texture.Desc.Width;
             ImGui.Image(texture.ImGuiBinding, new(previewWidth, previewHeight));
             ImGui.GetWindowDrawList().AddRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), ImGui.ColorConvertFloat4ToU32(new(0.32f, 0.44f, 0.62f, 0.75f)), 0.0f, ImDrawFlags.None, 1.0f);
         }
@@ -74,10 +77,14 @@ internal unsafe class ImGuiRenderer : Renderer
         ImGui.End();
     }
 
-    public override void Render(CommandBuffer commandBuffer, Texture drawable)
+    public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
     {
+        commandBuffer.BeginDebugEvent("ImGui Backdrop");
         commandBuffer.BeginRenderPass([ColorAttachment.Clear(drawable, new(clearColor, 1.0f))], null);
         commandBuffer.EndRenderPass();
+        commandBuffer.EndDebugEvent();
+
+        return null;
     }
 
     protected override void Destroy()
@@ -123,7 +130,7 @@ internal unsafe class ImGuiRenderer : Renderer
         float phase = elapsedSeconds * 0.75f;
         for (int i = 0; i < CurveSampleCount; i++)
         {
-            float t = (float)i / CurveSampleCount * MathF.Tau;
+            float t = ((float)i / CurveSampleCount) * MathF.Tau;
             float x = MathF.Sin((frequencyX * t) + phase) * curveScale;
             float y = MathF.Sin(frequencyY * t) * curveScale;
             curvePoints[i] = center + new Vector2(x, y);
@@ -135,7 +142,7 @@ internal unsafe class ImGuiRenderer : Renderer
             drawList.AddPolyline(pointer, curvePoints.Length, ImGui.ColorConvertFloat4ToU32(new(accentColor, 0.95f)), ImDrawFlags.Closed, 2.0f);
         }
 
-        float headT = elapsedSeconds * 1.2f % MathF.Tau;
+        float headT = (elapsedSeconds * 1.2f) % MathF.Tau;
         Vector2 headPos = center + new Vector2(MathF.Sin((frequencyX * headT) + phase) * curveScale, MathF.Sin(frequencyY * headT) * curveScale);
         drawList.AddCircleFilled(headPos, 9.0f, ImGui.ColorConvertFloat4ToU32(new(accentColor, 0.28f)));
         drawList.AddCircleFilled(headPos, 4.5f, ImGui.ColorConvertFloat4ToU32(new(1.0f, 1.0f, 1.0f, 0.98f)));

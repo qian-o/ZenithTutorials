@@ -1,5 +1,5 @@
-static const float RayEpsilon = 0.001;
-static const float TwoPi = 6.2831853;
+﻿static const float RayEpsilon = 0.001;
+static const float TwoPI = 6.28318530718;
 static const float SunRadius = 0.055;
 static const float ShadowMin = 0.28;
 static const float FloorFadeStart = 8.5;
@@ -45,19 +45,19 @@ struct Constants
 
     DescriptorHandle<RaytracingAccelerationStructure> Scene;
 
-    DescriptorHandle<RWTexture2D<float4>> Color;
+    DescriptorHandle<WTexture2D<float4>> Color;
 
-    DescriptorHandle<RWTexture2D<float>> Depth;
+    DescriptorHandle<WTexture2D<float>> Depth;
 
-    DescriptorHandle<RWTexture2D<float2>> MotionVectors;
+    DescriptorHandle<WTexture2D<float2>> MotionVectors;
 
-    DescriptorHandle<RWTexture2D<float4>> DiffuseAlbedo;
+    DescriptorHandle<WTexture2D<float4>> DiffuseAlbedo;
 
-    DescriptorHandle<RWTexture2D<float4>> SpecularAlbedo;
+    DescriptorHandle<WTexture2D<float4>> SpecularAlbedo;
 
-    DescriptorHandle<RWTexture2D<float4>> Normals;
+    DescriptorHandle<WTexture2D<float4>> Normals;
 
-    DescriptorHandle<RWTexture2D<float>> Roughness;
+    DescriptorHandle<WTexture2D<float>> Roughness;
 };
 
 ConstantBuffer<Constants> constants;
@@ -81,7 +81,7 @@ float3 SampleSky(float3 direction)
     return sky;
 }
 
-float3 ACESFilm(float3 x)
+float3 AcesFilm(float3 x)
 {
     x *= 1.55;
     float3 a = x * (x * 2.51 + 0.03);
@@ -110,7 +110,7 @@ float3 SampleCone(float3 direction, float coneRadius, uint2 pixel, uint salt)
     float3 tangent, bitangent;
     BuildOrthonormalBasis(direction, tangent, bitangent);
 
-    float angle = Hash(pixel, salt) * TwoPi;
+    float angle = Hash(pixel, salt) * TwoPI;
     float radius = sqrt(Hash(pixel, salt + 1u)) * coneRadius;
 
     return normalize(direction + tangent * (cos(angle) * radius) + bitangent * (sin(angle) * radius));
@@ -221,7 +221,7 @@ float3 CheckerboardAlbedo(float2 xz, float2 filterWidth)
 
 [shader("compute")]
 [numthreads(16, 16, 1)]
-void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
+void MainCS(uint3 dispatchThreadId: SV_DispatchThreadID)
 {
     uint2 pixel = dispatchThreadId.xy;
 
@@ -246,13 +246,13 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
         float4 currentClip = mul(float4(skyPoint, 1.0), constants.CurrentViewProjection);
         float4 previousClip = mul(float4(skyPoint, 1.0), constants.PreviousViewProjection);
 
-        constants.Color[pixel] = float4(ACESFilm(SampleSky(rayDir)), 1.0);
-        constants.Depth[pixel] = 1.0;
-        constants.MotionVectors[pixel] = (previousClip.xy / previousClip.w - currentClip.xy / currentClip.w) * float2(0.5, -0.5);
-        constants.DiffuseAlbedo[pixel] = float4(0.0, 0.0, 0.0, 0.0);
-        constants.SpecularAlbedo[pixel] = float4(0.0, 0.0, 0.0, 0.0);
-        constants.Normals[pixel] = float4(0.0, 0.0, 0.0, 0.0);
-        constants.Roughness[pixel] = 1.0;
+        constants.Color.Store(pixel, float4(AcesFilm(SampleSky(rayDir)), 1.0));
+        constants.Depth.Store(pixel, 1.0);
+        constants.MotionVectors.Store(pixel, (previousClip.xy / previousClip.w - currentClip.xy / currentClip.w) * float2(0.5, -0.5));
+        constants.DiffuseAlbedo.Store(pixel, float4(0.0, 0.0, 0.0, 0.0));
+        constants.SpecularAlbedo.Store(pixel, float4(0.0, 0.0, 0.0, 0.0));
+        constants.Normals.Store(pixel, float4(0.0, 0.0, 0.0, 0.0));
+        constants.Roughness.Store(pixel, 1.0);
 
         return;
     }
@@ -316,11 +316,11 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
     float4 currentClip = mul(float4(hitPoint, 1.0), constants.CurrentViewProjection);
     float4 previousClip = mul(float4(hitPoint, 1.0), constants.PreviousViewProjection);
 
-    constants.Color[pixel] = float4(ACESFilm(color), 1.0);
-    constants.Depth[pixel] = saturate(currentClip.z / currentClip.w);
-    constants.MotionVectors[pixel] = (previousClip.xy / previousClip.w - currentClip.xy / currentClip.w) * float2(0.5, -0.5);
-    constants.DiffuseAlbedo[pixel] = float4(diffuseAlbedo, 1.0);
-    constants.SpecularAlbedo[pixel] = float4(specularAlbedo, 1.0);
-    constants.Normals[pixel] = float4(normal, 0.0);
-    constants.Roughness[pixel] = roughness;
+    constants.Color.Store(pixel, float4(AcesFilm(color), 1.0));
+    constants.Depth.Store(pixel, saturate(currentClip.z / currentClip.w));
+    constants.MotionVectors.Store(pixel, (previousClip.xy / previousClip.w - currentClip.xy / currentClip.w) * float2(0.5, -0.5));
+    constants.DiffuseAlbedo.Store(pixel, float4(diffuseAlbedo, 1.0));
+    constants.SpecularAlbedo.Store(pixel, float4(specularAlbedo, 1.0));
+    constants.Normals.Store(pixel, float4(normal, 0.0));
+    constants.Roughness.Store(pixel, roughness);
 }

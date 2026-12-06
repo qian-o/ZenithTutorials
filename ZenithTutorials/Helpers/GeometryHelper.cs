@@ -1,4 +1,7 @@
-﻿namespace ZenithTutorials;
+﻿using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace ZenithTutorials.Helpers;
 
 internal static class GeometryHelper
 {
@@ -31,6 +34,7 @@ internal static class GeometryHelper
             for (int y = 0; y < stride; y++)
             {
                 SampleBevelAxis(y, bevelSegments, out float signY, out float tanY);
+
                 for (int x = 0; x < stride; x++)
                 {
                     SampleBevelAxis(x, bevelSegments, out float signX, out float tanX);
@@ -78,10 +82,11 @@ internal static class GeometryHelper
 
             for (int y = 0; y < faceStride; y++)
             {
-                float tanY = MathF.Tan((MathF.PI * 0.25f) * (((float)y / faceSegments * 2.0f) - 1.0f));
+                float tanY = MathF.Tan(MathF.PI * 0.25f * (((float)y / faceSegments * 2.0f) - 1.0f));
+
                 for (int x = 0; x < faceStride; x++)
                 {
-                    float tanX = MathF.Tan((MathF.PI * 0.25f) * (((float)x / faceSegments * 2.0f) - 1.0f));
+                    float tanX = MathF.Tan(MathF.PI * 0.25f * (((float)x / faceSegments * 2.0f) - 1.0f));
                     Vector3 sphereNormal = Vector3.Normalize(normal + (right * tanX) + (up * tanY));
 
                     vertices[vertexOffset++] = new(sphereNormal * radius, sphereNormal);
@@ -114,22 +119,22 @@ internal static class GeometryHelper
         if (index <= bevelSegments)
         {
             sign = -1.0f;
-            float angle = (MathF.PI * 0.25f) * (1.0f - ((float)index / bevelSegments));
-            tanAngle = -MathF.Tan(angle);
+            tanAngle = -MathF.Tan(MathF.PI * 0.25f * (1.0f - ((float)index / bevelSegments)));
         }
         else
         {
             sign = 1.0f;
-            float angle = (MathF.PI * 0.25f) * ((float)(index - bevelSegments - 1) / bevelSegments);
-            tanAngle = MathF.Tan(angle);
+            tanAngle = MathF.Tan(MathF.PI * 0.25f * ((float)(index - bevelSegments - 1) / bevelSegments));
         }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
     public readonly struct BoxVertex(Vector3 position, Vector3 normal)
     {
+        [FieldOffset(0)]
         public readonly Vector3 Position = position;
 
+        [FieldOffset(12)]
         public readonly Vector3 Normal = normal;
     }
 
