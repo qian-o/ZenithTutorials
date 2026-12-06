@@ -308,7 +308,6 @@ internal class SkiaRenderer : Renderer
             canvas.DrawLine(centerX + (cos * inner), centerY + (sin * inner), centerX + (cos * outer), centerY + (sin * outer), isMajor ? majorTickPaint : minorTickPaint);
         }
 
-        // Multi-ring translucent strokes replace SKMaskFilter blur to keep rendering single-pass on D3D12.
         for (int i = 0; i < OrbitalArcs.Length; i++)
         {
             (float scale, float speed, float sweep, SKColor color) = OrbitalArcs[i];

@@ -13,7 +13,7 @@ dotnet run --project ZenithTutorials/ZenithTutorials.csproj
 
 Running the project opens the window directly with an ImGui overlay and tutorial selector, allowing you to switch between tutorials at runtime.
 
-The shared host creates the window, graphics context, swap chain, ImGui overlay, and command buffers; each renderer records one workload. It uses DirectX 12 on Windows, Metal on macOS, and Vulkan on Linux (Wayland or X11). Tutorials that require optional hardware features show an inline notice inside the panel when unsupported by the active device.
+The shared host creates the window, graphics context, swap chain, ImGui overlay, and command buffers; each renderer records one workload. It uses DirectX 12 on Windows, Metal on macOS, and Vulkan on Linux (Wayland or X11). Tutorials that require optional hardware features are automatically disabled in the selector when unsupported by the active device.
 
 ## Tutorials
 

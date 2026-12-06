@@ -25,11 +25,6 @@ internal unsafe class RayTracingRenderer : Renderer
 
     public RayTracingRenderer()
     {
-        if (!App.Context.Capabilities.RayTracingSupported)
-        {
-            throw new PlatformNotSupportedException("Ray Tracing is not supported by the selected device.");
-        }
-
         Vector3[] floorVertices =
         [
             new(-50.0f, 0.0f, -50.0f),
@@ -238,6 +233,19 @@ file readonly struct Aabb(Vector3 min, Vector3 max)
     public readonly Vector3 Max = max;
 }
 
+[StructLayout(LayoutKind.Explicit, Size = 32)]
+file struct Sphere
+{
+    [FieldOffset(0)]
+    public Vector3 Center;
+
+    [FieldOffset(12)]
+    public float Radius;
+
+    [FieldOffset(16)]
+    public Vector3 Color;
+}
+
 [StructLayout(LayoutKind.Explicit, Size = 48)]
 file struct Constants
 {
@@ -258,17 +266,4 @@ file struct Constants
 
     [FieldOffset(40)]
     public ResourceHandle Output;
-}
-
-[StructLayout(LayoutKind.Explicit, Size = 32)]
-file struct Sphere
-{
-    [FieldOffset(0)]
-    public Vector3 Center;
-
-    [FieldOffset(12)]
-    public float Radius;
-
-    [FieldOffset(16)]
-    public Vector3 Color;
 }

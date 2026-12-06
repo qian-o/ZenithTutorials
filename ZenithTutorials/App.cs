@@ -25,30 +25,15 @@ internal static unsafe class App
 
     public static readonly Vector4 ClearColor = new(0.04f, 0.052f, 0.075f, 1.0f);
 
-    private static readonly (string Category, string Name, Func<Renderer> Create)[] Tutorials =
-    [
-        ("Core", "Hello Triangle", static () => new HelloTriangleRenderer()),
-        ("Core", "Spinning Cube", static () => new SpinningCubeRenderer()),
-        ("Core", "Textured Quad", static () => new TexturedQuadRenderer()),
-        ("Core", "Compute Shader", static () => new ComputeShaderRenderer()),
-        ("Core", "Indirect Drawing", static () => new IndirectDrawingRenderer()),
-        ("Core", "Ray Tracing", static () => new RayTracingRenderer()),
-        ("Core", "Mesh Shading", static () => new MeshShadingRenderer()),
-        ("Extensions", "ImGui", static () => new ImGuiRenderer()),
-        ("Extensions", "Skia", static () => new SkiaRenderer()),
-        ("Extensions", "Super Resolution", static () => new SuperResolutionRenderer()),
-        ("Extensions", "Ray Reconstruction", static () => new RayReconstructionRenderer()),
-        ("Extensions", "Frame Generation", static () => new FrameGenerationRenderer())
-    ];
+    private static readonly (string Category, string Name, bool IsSupported, Func<Renderer> Create)[] Tutorials;
 
     private static readonly IWindow window;
     private static readonly IInputContext input;
     private static readonly ImGuiHandler imGui;
     private static readonly FrameGenerationSwapChain swapChain;
 
-    private static Renderer? renderer;
-    private static string? unsupportedMessage;
-    private static int activeIndex = -1;
+    private static Renderer renderer;
+    private static int activeIndex;
     private static int pendingIndex;
 
     static App()
@@ -88,6 +73,22 @@ internal static unsafe class App
         Context.InitializeSkia();
         Context.InitializeUpscaling();
 
+        Tutorials =
+        [
+            ("Core", "Hello Triangle", true, static () => new HelloTriangleRenderer()),
+            ("Core", "Spinning Cube", true, static () => new SpinningCubeRenderer()),
+            ("Core", "Textured Quad", true, static () => new TexturedQuadRenderer()),
+            ("Core", "Compute Shader", true, static () => new ComputeShaderRenderer()),
+            ("Core", "Indirect Drawing", true, static () => new IndirectDrawingRenderer()),
+            ("Core", "Ray Tracing", Context.Capabilities.RayTracingSupported, static () => new RayTracingRenderer()),
+            ("Core", "Mesh Shading", Context.Capabilities.MeshShadingSupported, static () => new MeshShadingRenderer()),
+            ("Extensions", "ImGui", true, static () => new ImGuiRenderer()),
+            ("Extensions", "Skia", true, static () => new SkiaRenderer()),
+            ("Extensions", "Super Resolution", Context.Capabilities.SuperResolutionSupported, static () => new SuperResolutionRenderer()),
+            ("Extensions", "Ray Reconstruction", Context.Capabilities.RayTracingSupported && Context.Capabilities.RayReconstructionSupported, static () => new RayReconstructionRenderer()),
+            ("Extensions", "Frame Generation", Context.Capabilities.FrameGenerationSupported, static () => new FrameGenerationRenderer())
+        ];
+
         window = Window.Create(WindowOptions.Default with
         {
             Size = new(1280, 720),
@@ -113,7 +114,7 @@ internal static unsafe class App
             IsVerticalSyncEnabled = true
         });
 
-        SwitchTutorial(0);
+        renderer = Tutorials[0].Create();
     }
 
     public static GraphicsContext Context { get; }
@@ -157,7 +158,7 @@ internal static unsafe class App
 
         Context.GraphicsQueue.Timeline.Signal().Wait();
 
-        renderer?.Dispose();
+        renderer.Dispose();
         swapChain.Dispose();
         imGui.Dispose();
         input.Dispose();
@@ -236,14 +237,14 @@ internal static unsafe class App
             SwitchTutorial(pendingIndex);
         }
 
-        renderer?.Update(deltaSeconds);
+        renderer.Update(deltaSeconds);
 
         Context.BeginImGuiFrame(Math.Max(deltaSeconds, 0.0001), LogicalWidth, LogicalHeight, DpiScale);
 
         ImGuiHelper.Overlay(DrawOverlay);
         ImGuiHelper.Settings(DrawSettings);
 
-        renderer?.DrawUI();
+        renderer.DrawUI();
     }
 
     private static void OnRender(double deltaSeconds)
@@ -255,14 +256,9 @@ internal static unsafe class App
 
         CommandBuffer commandBuffer = Context.GraphicsQueue.CommandBuffer();
         Texture drawable = swapChain.Drawable;
-        FrameGenerationSwapChainArgs? frameGenerationArgs = null;
+        FrameGenerationSwapChainArgs? frameGenerationArgs;
 
-        if (renderer is null)
-        {
-            commandBuffer.Transition(drawable, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
-            Context.EndImGuiFrame(commandBuffer, ColorAttachment.Clear(drawable, ClearColor));
-        }
-        else if (renderer.Output is not null)
+        if (renderer.Output is not null)
         {
             frameGenerationArgs = renderer.Render(commandBuffer, drawable, deltaSeconds);
 
@@ -300,31 +296,28 @@ internal static unsafe class App
         Context.GraphicsQueue.Timeline.Signal().Wait();
 
         swapChain.Resize(PhysicalWidth, PhysicalHeight);
-        renderer?.Resize(PhysicalWidth, PhysicalHeight);
+        renderer.Resize(PhysicalWidth, PhysicalHeight);
     }
 
     private static void SwitchTutorial(int index)
     {
+        if (!Tutorials[index].IsSupported)
+        {
+            pendingIndex = activeIndex;
+
+            return;
+        }
+
         Context.GraphicsQueue.Timeline.Signal().Wait();
 
-        renderer?.Dispose();
-        renderer = null;
-        unsupportedMessage = null;
+        renderer.Dispose();
+        renderer = Tutorials[index].Create();
         activeIndex = index;
-
-        try
-        {
-            renderer = Tutorials[index].Create();
-        }
-        catch (PlatformNotSupportedException exception)
-        {
-            unsupportedMessage = exception.Message;
-        }
     }
 
     private static void DrawOverlay()
     {
-        float framerate = ImGui.GetIO().Framerate * (renderer?.IsFrameGenerationEnabled is true ? 2.0f : 1.0f);
+        float framerate = ImGui.GetIO().Framerate * (renderer.IsFrameGenerationEnabled ? 2.0f : 1.0f);
 
         ImGui.Text(Context.Capabilities.DeviceName);
         ImGui.Text($"GraphicsApi: {Context.GraphicsApi}");
@@ -333,8 +326,7 @@ internal static unsafe class App
 
     private static void DrawSettings()
     {
-        string previewValue = activeIndex >= 0 && activeIndex < Tutorials.Length ? $"{activeIndex + 1}. {Tutorials[activeIndex].Name}" : string.Empty;
-        if (ImGui.BeginCombo("Tutorial", previewValue, ImGuiComboFlags.HeightLarge))
+        if (ImGui.BeginCombo("Tutorial", $"{activeIndex + 1}. {Tutorials[activeIndex].Name}", ImGuiComboFlags.HeightLarge))
         {
             string? currentCategory = null;
             for (int i = 0; i < Tutorials.Length; i++)
@@ -344,6 +336,8 @@ internal static unsafe class App
                     currentCategory = Tutorials[i].Category;
                     ImGui.SeparatorText(currentCategory);
                 }
+
+                ImGui.BeginDisabled(!Tutorials[i].IsSupported);
 
                 bool isSelected = activeIndex == i;
                 if (ImGui.Selectable($"{i + 1}. {Tutorials[i].Name}", isSelected))
@@ -355,21 +349,14 @@ internal static unsafe class App
                 {
                     ImGui.SetItemDefaultFocus();
                 }
+
+                ImGui.EndDisabled();
             }
 
             ImGui.EndCombo();
         }
 
-        if (unsupportedMessage is not null)
-        {
-            ImGui.Separator();
-            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 20.0f);
-            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1.0f, 0.68f, 0.30f, 1.0f));
-            ImGui.TextUnformatted(unsupportedMessage);
-            ImGui.PopStyleColor();
-            ImGui.PopTextWrapPos();
-        }
-        else if (renderer?.HasSettings is true)
+        if (renderer.HasSettings)
         {
             ImGui.Separator();
             renderer.DrawSettings();

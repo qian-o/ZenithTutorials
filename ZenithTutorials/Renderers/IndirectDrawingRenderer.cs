@@ -10,12 +10,12 @@ namespace ZenithTutorials.Renderers;
 internal unsafe class IndirectDrawingRenderer : Renderer
 {
     private const uint GridSize = 8;
+    private const uint InstanceCount = GridSize * GridSize;
 
     private static readonly Vector3 LowColor = new(0.03f, 0.12f, 0.48f);
     private static readonly Vector3 MidColor = new(0.02f, 0.52f, 0.66f);
     private static readonly Vector3 HighColor = new(0.90f, 0.46f, 0.08f);
 
-    private readonly Instance[] instances = new Instance[GridSize * GridSize];
     private readonly Buffer vertexBuffer;
     private readonly Buffer indexBuffer;
     private readonly Buffer indirectBuffer;
@@ -35,7 +35,7 @@ internal unsafe class IndirectDrawingRenderer : Renderer
         IndirectDrawIndexedArgs arguments = new()
         {
             IndexCount = (uint)indices.Length,
-            InstanceCount = GridSize * GridSize
+            InstanceCount = InstanceCount
         };
 
         vertexBuffer = App.CreateBuffer(vertices, BufferUsages.Vertex);
@@ -43,7 +43,7 @@ internal unsafe class IndirectDrawingRenderer : Renderer
         indirectBuffer = App.CreateBuffer([arguments], BufferUsages.Indirect);
         instanceBuffer = App.Context.CreateBuffer(new()
         {
-            SizeInBytes = (uint)(sizeof(Instance) * instances.Length),
+            SizeInBytes = (uint)sizeof(Instance) * InstanceCount,
             StrideInBytes = (uint)sizeof(Instance),
             Usages = BufferUsages.StorageReadOnly,
             Residency = MemoryResidency.CpuWriteOnly
@@ -89,33 +89,31 @@ internal unsafe class IndirectDrawingRenderer : Renderer
     {
         commandBuffer.BeginDebugEvent("Indirect Drawing");
 
-        fixed (Instance* pointer = instances)
+        Instance* instances = stackalloc Instance[(int)InstanceCount];
+        for (uint i = 0; i < InstanceCount; i++)
         {
-            for (uint i = 0; i < GridSize * GridSize; i++)
+            uint x = i % GridSize;
+            uint z = i / GridSize;
+            float offsetX = (x - ((GridSize - 1) * 0.5f)) * 0.96f;
+            float offsetZ = (z - ((GridSize - 1) * 0.5f)) * 0.96f;
+            float radialDist = MathF.Sqrt((offsetX * offsetX) + (offsetZ * offsetZ));
+            float wave = MathF.Sin((radialDist * 0.85f) - (elapsedSeconds * 2.1f));
+            float heightFactor = (wave * 0.5f) + 0.5f;
+
+            Vector3 color = heightFactor < 0.5f ? Vector3.Lerp(LowColor, MidColor, heightFactor * 2.0f) : Vector3.Lerp(MidColor, HighColor, (heightFactor - 0.5f) * 2.0f);
+
+            instances[i] = new()
             {
-                uint x = i % GridSize;
-                uint z = i / GridSize;
-                float offsetX = (x - ((GridSize - 1) * 0.5f)) * 0.96f;
-                float offsetZ = (z - ((GridSize - 1) * 0.5f)) * 0.96f;
-                float radialDist = MathF.Sqrt((offsetX * offsetX) + (offsetZ * offsetZ));
-                float wave = MathF.Sin((radialDist * 0.85f) - (elapsedSeconds * 2.1f));
-                float heightFactor = (wave * 0.5f) + 0.5f;
-
-                Vector3 color = heightFactor < 0.5f ? Vector3.Lerp(LowColor, MidColor, heightFactor * 2.0f) : Vector3.Lerp(MidColor, HighColor, (heightFactor - 0.5f) * 2.0f);
-
-                pointer[i] = new()
-                {
-                    Model = Matrix4x4.CreateTranslation(offsetX, wave * 0.65f, offsetZ),
-                    Color = new(color, heightFactor)
-                };
-            }
-
-            instanceBuffer.Upload(0, new()
-            {
-                Pointer = (nint)pointer,
-                SizeInBytes = (uint)(sizeof(Instance) * instances.Length)
-            });
+                Model = Matrix4x4.CreateTranslation(offsetX, wave * 0.65f, offsetZ),
+                Color = new(color, heightFactor)
+            };
         }
+
+        instanceBuffer.Upload(0, new()
+        {
+            Pointer = (nint)instances,
+            SizeInBytes = (uint)sizeof(Instance) * InstanceCount
+        });
 
         float cameraAngle = 0.78f + (elapsedSeconds * 0.16f);
         Vector3 cameraPosition = new(9.8f * MathF.Cos(cameraAngle), 6.5f, 9.8f * MathF.Sin(cameraAngle));
@@ -191,16 +189,16 @@ internal unsafe class IndirectDrawingRenderer : Renderer
         width = 0;
         height = 0;
     }
+}
 
-    [StructLayout(LayoutKind.Explicit, Size = 80)]
-    private struct Instance
-    {
-        [FieldOffset(0)]
-        public Matrix4x4 Model;
+[StructLayout(LayoutKind.Explicit, Size = 80)]
+file struct Instance
+{
+    [FieldOffset(0)]
+    public Matrix4x4 Model;
 
-        [FieldOffset(64)]
-        public Vector4 Color;
-    }
+    [FieldOffset(64)]
+    public Vector4 Color;
 }
 
 [StructLayout(LayoutKind.Explicit, Size = 96)]

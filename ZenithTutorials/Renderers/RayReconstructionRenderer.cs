@@ -43,11 +43,6 @@ internal unsafe class RayReconstructionRenderer : Renderer
 
     public RayReconstructionRenderer()
     {
-        if (!App.Context.Capabilities.RayTracingSupported || !App.Context.Capabilities.RayReconstructionSupported)
-        {
-            throw new PlatformNotSupportedException("Ray Reconstruction requires both Ray Tracing and Ray Reconstruction support.");
-        }
-
         Vector3[] floorVertices =
         [
             new(-60.0f, 0.0f, -60.0f),

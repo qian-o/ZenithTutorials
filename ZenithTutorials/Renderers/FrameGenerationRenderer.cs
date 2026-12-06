@@ -25,7 +25,6 @@ internal unsafe class FrameGenerationRenderer : Renderer
         new(0.46f, 0.20f, 0.78f)
     ];
 
-    private readonly Instance[] instances = new Instance[InstanceCount];
     private readonly Matrix4x4[] previousModels = new Matrix4x4[InstanceCount];
     private readonly Buffer vertexBuffer;
     private readonly Buffer indexBuffer;
@@ -49,11 +48,6 @@ internal unsafe class FrameGenerationRenderer : Renderer
 
     public FrameGenerationRenderer()
     {
-        if (!App.Context.Capabilities.FrameGenerationSupported)
-        {
-            throw new PlatformNotSupportedException("Frame Generation is not supported by the selected device.");
-        }
-
         (GeometryHelper.BoxVertex[] vertices, uint[] indices) = GeometryHelper.CreateRoundedBox(7, new(0.5f), 0.058f);
         indexCount = (uint)indices.Length;
 
@@ -61,7 +55,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
         indexBuffer = App.CreateBuffer(indices, BufferUsages.Index);
         instanceBuffer = App.Context.CreateBuffer(new()
         {
-            SizeInBytes = (uint)(sizeof(Instance) * instances.Length),
+            SizeInBytes = (uint)sizeof(Instance) * InstanceCount,
             StrideInBytes = (uint)sizeof(Instance),
             Usages = BufferUsages.StorageReadOnly,
             Residency = MemoryResidency.CpuWriteOnly
@@ -139,7 +133,8 @@ internal unsafe class FrameGenerationRenderer : Renderer
             previousViewProjection = viewProjection;
         }
 
-        ShadowCasters shadowCasters = UpdateInstances(reset);
+        ShadowCasters shadowCasters = default;
+        UpdateInstances(reset, shadowCasters);
 
         Constants constants = new()
         {
@@ -224,8 +219,10 @@ internal unsafe class FrameGenerationRenderer : Renderer
         vertexBuffer?.Dispose();
     }
 
-    private ShadowCasters UpdateInstances(bool reset)
+    private void UpdateInstances(bool reset, Span<Vector4> shadowCasters)
     {
+        Instance* instances = stackalloc Instance[(int)InstanceCount];
+
         instances[0] = new()
         {
             Model = StageModel,
@@ -233,9 +230,6 @@ internal unsafe class FrameGenerationRenderer : Renderer
             ColorAndKind = new(0.22f, 0.26f, 0.34f, 1.0f)
         };
         previousModels[0] = StageModel;
-
-        ShadowCasters casters = default;
-        Span<Vector4> casterSpan = casters;
 
         for (int i = 0; i < BlockColors.Length; i++)
         {
@@ -256,19 +250,14 @@ internal unsafe class FrameGenerationRenderer : Renderer
                 ColorAndKind = new(BlockColors[i], 0.0f)
             };
             previousModels[slot] = model;
-            casterSpan[i] = new(x, y, z, 0.48f);
+            shadowCasters[i] = new(x, y, z, 0.48f);
         }
 
-        fixed (Instance* pointer = instances)
+        instanceBuffer.Upload(0, new()
         {
-            instanceBuffer.Upload(0, new()
-            {
-                Pointer = (nint)pointer,
-                SizeInBytes = (uint)(sizeof(Instance) * instances.Length)
-            });
-        }
-
-        return casters;
+            Pointer = (nint)instances,
+            SizeInBytes = (uint)sizeof(Instance) * InstanceCount
+        });
     }
 
     private void CreateResources(uint targetWidth, uint targetHeight)
@@ -318,42 +307,42 @@ internal unsafe class FrameGenerationRenderer : Renderer
             Usages = desc.Usages | TextureUsages.UpscalingInput
         });
     }
+}
 
-    [StructLayout(LayoutKind.Explicit, Size = 144)]
-    private struct Instance
-    {
-        [FieldOffset(0)]
-        public Matrix4x4 Model;
+[StructLayout(LayoutKind.Explicit, Size = 144)]
+file struct Instance
+{
+    [FieldOffset(0)]
+    public Matrix4x4 Model;
 
-        [FieldOffset(64)]
-        public Matrix4x4 PreviousModel;
+    [FieldOffset(64)]
+    public Matrix4x4 PreviousModel;
 
-        [FieldOffset(128)]
-        public Vector4 ColorAndKind;
-    }
+    [FieldOffset(128)]
+    public Vector4 ColorAndKind;
+}
 
-    [InlineArray(6)]
-    private struct ShadowCasters
-    {
-        public Vector4 Element;
-    }
+[InlineArray(6)]
+file struct ShadowCasters
+{
+    public Vector4 Element;
+}
 
-    [StructLayout(LayoutKind.Explicit, Size = 256)]
-    private struct Constants
-    {
-        [FieldOffset(0)]
-        public Matrix4x4 ViewProjection;
+[StructLayout(LayoutKind.Explicit, Size = 256)]
+file struct Constants
+{
+    [FieldOffset(0)]
+    public Matrix4x4 ViewProjection;
 
-        [FieldOffset(64)]
-        public Matrix4x4 PreviousViewProjection;
+    [FieldOffset(64)]
+    public Matrix4x4 PreviousViewProjection;
 
-        [FieldOffset(128)]
-        public ShadowCasters ShadowCasters;
+    [FieldOffset(128)]
+    public ShadowCasters ShadowCasters;
 
-        [FieldOffset(224)]
-        public Vector3 CameraPosition;
+    [FieldOffset(224)]
+    public Vector3 CameraPosition;
 
-        [FieldOffset(240)]
-        public ResourceHandle Instances;
-    }
+    [FieldOffset(240)]
+    public ResourceHandle Instances;
 }

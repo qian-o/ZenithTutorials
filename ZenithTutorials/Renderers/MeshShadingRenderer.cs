@@ -24,11 +24,6 @@ internal unsafe class MeshShadingRenderer : Renderer
 
     public MeshShadingRenderer()
     {
-        if (!App.Context.Capabilities.MeshShadingSupported)
-        {
-            throw new PlatformNotSupportedException("Mesh Shading is not supported by the selected device.");
-        }
-
         (GeometryHelper.SphereVertex[] sphereVertices, GeometryHelper.SphereTriangle[] faceTriangles) = GeometryHelper.CreateSphereMeshlets(6, 0.44f);
 
         vertexBuffer = App.CreateBuffer(sphereVertices, BufferUsages.StorageReadOnly);
