@@ -68,10 +68,10 @@ internal unsafe class RayTracingRenderer : Renderer
             aabbs[i] = new(spheres[i].Center - new Vector3(spheres[i].Radius), spheres[i].Center + new Vector3(spheres[i].Radius));
         }
 
-        floorVertexBuffer = App.CreateBuffer<Vector3>(floorVertices, BufferUsages.StorageReadOnly);
-        floorIndexBuffer = App.CreateBuffer<uint>(floorIndices, BufferUsages.StorageReadOnly);
-        aabbBuffer = App.CreateBuffer<Aabb>(aabbs, BufferUsages.StorageReadOnly);
-        sphereBuffer = App.CreateBuffer<Sphere>(spheres, BufferUsages.StorageReadOnly);
+        floorVertexBuffer = App.CreateBuffer(floorVertices, BufferUsages.StorageReadOnly);
+        floorIndexBuffer = App.CreateBuffer(floorIndices, BufferUsages.StorageReadOnly);
+        aabbBuffer = App.CreateBuffer(aabbs, BufferUsages.StorageReadOnly);
+        sphereBuffer = App.CreateBuffer(spheres, BufferUsages.StorageReadOnly);
         constantBuffer = App.CreateConstantBuffer<Constants>();
 
         CommandBuffer commandBuffer = App.Context.GraphicsQueue.CommandBuffer();

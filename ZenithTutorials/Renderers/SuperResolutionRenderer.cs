@@ -50,8 +50,8 @@ internal unsafe class SuperResolutionRenderer : Renderer
         (GeometryHelper.BoxVertex[] vertices, uint[] indices) = GeometryHelper.CreateRoundedBox(7, new(0.5f), 0.058f);
         indexCount = (uint)indices.Length;
 
-        vertexBuffer = App.CreateBuffer<GeometryHelper.BoxVertex>(vertices, BufferUsages.Vertex);
-        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
+        vertexBuffer = App.CreateBuffer(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer(indices, BufferUsages.Index);
         instanceBuffer = App.Context.CreateBuffer(new()
         {
             SizeInBytes = (uint)(sizeof(Instance) * instances.Length),
@@ -320,7 +320,7 @@ internal unsafe class SuperResolutionRenderer : Renderer
             float angle = (elapsedSeconds * 0.45f) + (i * MathF.Tau / satelliteColors.Length);
             float x = MathF.Cos(angle) * 2.35f;
             float z = MathF.Sin(angle) * 2.35f;
-            float y = 0.46f;
+            const float y = 0.46f;
 
             Matrix4x4 model = Matrix4x4.CreateScale(0.92f) * Matrix4x4.CreateRotationY(angle + (elapsedSeconds * 0.6f)) * Matrix4x4.CreateTranslation(x, y, z);
 
@@ -434,7 +434,7 @@ internal unsafe class SuperResolutionRenderer : Renderer
     [InlineArray(4)]
     private struct ShadowCasters
     {
-        private Vector4 element0;
+        public Vector4 Element;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 352)]

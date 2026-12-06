@@ -241,7 +241,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
         {
             float t = (float)i / blockColors.Length;
             float angle = (elapsedSeconds * 1.15f) + (t * MathF.Tau);
-            float radius = 2.55f;
+            const float radius = 2.55f;
             float x = MathF.Cos(angle) * radius;
             float z = MathF.Sin(angle) * radius;
             float y = 0.56f + (MathF.Sin((elapsedSeconds * 2.0f) + (t * MathF.Tau * 2.0f)) * 0.12f);
@@ -335,7 +335,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
     [InlineArray(6)]
     private struct ShadowCasters
     {
-        private Vector4 element0;
+        public Vector4 Element;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 256)]

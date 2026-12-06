@@ -34,8 +34,8 @@ internal unsafe class TexturedQuadRenderer : Renderer
 
         uint[] indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
 
-        vertexBuffer = App.CreateBuffer<Vertex>(vertices, BufferUsages.Vertex);
-        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
+        vertexBuffer = App.CreateBuffer(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer(indices, BufferUsages.Index);
         texture = App.LoadTexture("shoko.png", srgb: false, generateMipmaps: true);
         sampler = App.Context.CreateSampler(SamplerDesc.LinearClamp());
         constantBuffer = App.CreateConstantBuffer<Constants>();

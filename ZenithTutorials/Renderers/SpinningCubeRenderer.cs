@@ -25,8 +25,8 @@ internal unsafe class SpinningCubeRenderer : Renderer
         (GeometryHelper.BoxVertex[] vertices, uint[] indices) = GeometryHelper.CreateRoundedBox(8, new(0.62f), 0.072f);
         indexCount = (uint)indices.Length;
 
-        vertexBuffer = App.CreateBuffer<GeometryHelper.BoxVertex>(vertices, BufferUsages.Vertex);
-        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
+        vertexBuffer = App.CreateBuffer(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer(indices, BufferUsages.Index);
         constantBuffer = App.CreateConstantBuffer<Constants>();
 
         InputLayout inputLayout = new();

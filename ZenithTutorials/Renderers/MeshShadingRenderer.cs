@@ -149,7 +149,7 @@ internal unsafe class MeshShadingRenderer : Renderer
 [InlineArray(6)]
 file struct FrustumPlanes
 {
-    private Vector4 element0;
+    public Vector4 Element;
 
     public FrustumPlanes(Matrix4x4 matrix)
     {

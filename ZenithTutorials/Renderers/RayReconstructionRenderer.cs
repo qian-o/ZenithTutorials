@@ -70,9 +70,9 @@ internal unsafe class RayReconstructionRenderer : Renderer
             sphereAabbs[i] = new(spheres[i].Center - new Vector3(spheres[i].Radius), spheres[i].Center + new Vector3(spheres[i].Radius));
         }
 
-        floorVertexBuffer = App.CreateBuffer<Vector3>(floorVertices, BufferUsages.StorageReadOnly);
-        floorIndexBuffer = App.CreateBuffer<uint>(floorIndices, BufferUsages.StorageReadOnly);
-        aabbBuffer = App.CreateBuffer<Aabb>(sphereAabbs, BufferUsages.StorageReadOnly);
+        floorVertexBuffer = App.CreateBuffer(floorVertices, BufferUsages.StorageReadOnly);
+        floorIndexBuffer = App.CreateBuffer(floorIndices, BufferUsages.StorageReadOnly);
+        aabbBuffer = App.CreateBuffer(sphereAabbs, BufferUsages.StorageReadOnly);
         constantBuffer = App.CreateConstantBuffer<Constants>();
         comparisonConstantBuffer = App.CreateConstantBuffer<Constants>();
 
