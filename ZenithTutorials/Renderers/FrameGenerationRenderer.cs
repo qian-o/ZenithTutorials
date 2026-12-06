@@ -13,6 +13,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
 {
     private const uint InstanceCount = 7;
 
+    private static readonly Vector4 StageClearColor = new(0.15f, 0.18f, 0.25f, 1.0f);
     private static readonly Vector3 CameraPosition = new(0.0f, 3.9f, 7.6f);
     private static readonly Matrix4x4 StageModel = Matrix4x4.CreateScale(48.0f, 0.2f, 48.0f) * Matrix4x4.CreateTranslation(0.0f, -0.1f, 0.0f);
     private static readonly Vector3[] BlockColors =
@@ -102,7 +103,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
     {
         if (!isPaused)
         {
-            elapsedSeconds += Math.Max((float)deltaSeconds, 0.0001f) * motionSpeed;
+            elapsedSeconds += (float)deltaSeconds * motionSpeed;
         }
     }
 
@@ -155,11 +156,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
         commandBuffer.Transition(motionVectorsTexture, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
         commandBuffer.Transition(depthTexture, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
 
-        commandBuffer.BeginRenderPass(
-        [
-            ColorAttachment.Clear(colorTexture, new(0.15f, 0.18f, 0.25f, 1.0f)),
-            ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)
-        ], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(colorTexture, StageClearColor), ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
@@ -192,7 +189,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
             JitterOffset = Vector2.Zero,
             View = view,
             Projection = projection,
-            DeltaTimeInSeconds = Math.Max((float)deltaSeconds, 0.0001f),
+            DeltaTimeInSeconds = (float)deltaSeconds,
             Reset = reset
         };
     }

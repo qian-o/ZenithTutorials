@@ -26,7 +26,7 @@ internal unsafe class IndirectDrawingRenderer : Renderer
     private uint width;
     private uint height;
     private Texture depthStencil = null!;
-    private float elapsedSeconds = 0.4f;
+    private float elapsedSeconds;
 
     public IndirectDrawingRenderer()
     {
@@ -115,7 +115,7 @@ internal unsafe class IndirectDrawingRenderer : Renderer
             SizeInBytes = (uint)sizeof(Instance) * InstanceCount
         });
 
-        float cameraAngle = 0.78f + (elapsedSeconds * 0.16f);
+        float cameraAngle = 0.84f + (elapsedSeconds * 0.16f);
         Vector3 cameraPosition = new(9.8f * MathF.Cos(cameraAngle), 6.5f, 9.8f * MathF.Sin(cameraAngle));
         Matrix4x4 view = Matrix4x4.CreateLookAt(cameraPosition, new(0.0f, -0.15f, 0.0f), Vector3.UnitY);
         Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(42.0f), App.AspectRatio, 0.1f, 100.0f);

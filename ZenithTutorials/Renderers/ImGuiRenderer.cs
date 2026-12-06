@@ -35,14 +35,13 @@ internal unsafe class ImGuiRenderer : Renderer
 
     public override void Update(double deltaSeconds)
     {
-        float clampedDeltaSeconds = Math.Max((float)deltaSeconds, 0.0001f);
-        frameTimeInMilliseconds = clampedDeltaSeconds * 1000.0f;
+        frameTimeInMilliseconds = (float)deltaSeconds * 1000.0f;
         frameTimesInMilliseconds[frameTimeIndex] = frameTimeInMilliseconds;
         frameTimeIndex = (frameTimeIndex + 1) % frameTimesInMilliseconds.Length;
 
         if (!isPaused)
         {
-            elapsedSeconds += clampedDeltaSeconds * speed;
+            elapsedSeconds += (float)deltaSeconds * speed;
         }
     }
 

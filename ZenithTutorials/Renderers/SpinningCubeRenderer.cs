@@ -20,7 +20,7 @@ internal unsafe class SpinningCubeRenderer : Renderer
     private uint width;
     private uint height;
     private Texture depthStencil = null!;
-    private float elapsedSeconds = 0.55f;
+    private float elapsedSeconds;
 
     public SpinningCubeRenderer()
     {
@@ -72,7 +72,7 @@ internal unsafe class SpinningCubeRenderer : Renderer
 
         Constants constants = new()
         {
-            Model = Matrix4x4.CreateRotationY(elapsedSeconds * 0.85f) * Matrix4x4.CreateRotationX(elapsedSeconds * 0.45f),
+            Model = Matrix4x4.CreateRotationY(0.47f + (elapsedSeconds * 0.85f)) * Matrix4x4.CreateRotationX(0.25f + (elapsedSeconds * 0.45f)),
             View = Matrix4x4.CreateLookAt(CameraPosition, Vector3.Zero, Vector3.UnitY),
             Projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), App.AspectRatio, 0.1f, 100.0f),
             CameraPosition = CameraPosition

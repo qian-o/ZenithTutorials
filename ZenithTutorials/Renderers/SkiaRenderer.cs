@@ -43,7 +43,9 @@ internal class SkiaRenderer : Renderer
     private readonly SKFont captionFont;
     private readonly Action<SKCanvas> drawCanvas;
 
-    private SkiaTexture? texture;
+    private uint width;
+    private uint height;
+    private SkiaTexture texture = null!;
     private SKShader? skyShader;
     private SKShader? glowShader;
     private SKPath? diamondPath;
@@ -96,7 +98,7 @@ internal class SkiaRenderer : Renderer
 
     public override FrameGenerationSwapChainArgs? Render(CommandBuffer commandBuffer, Texture drawable, double deltaSeconds)
     {
-        texture!.Render(drawCanvas);
+        texture.Render(drawCanvas);
 
         commandBuffer.BeginDebugEvent("Skia");
 
@@ -118,15 +120,15 @@ internal class SkiaRenderer : Renderer
         return null;
     }
 
-    public override void Resize(uint width, uint height)
+    public override void Resize(uint targetWidth, uint targetHeight)
     {
-        if (texture?.Desc.Format is App.ColorFormat && texture.Desc.Width == width && texture.Desc.Height == height)
+        if (width == targetWidth && height == targetHeight)
         {
             return;
         }
 
         DestroyResources();
-        CreateResources(width, height);
+        CreateResources(targetWidth, targetHeight);
     }
 
     protected override void Destroy()
@@ -154,17 +156,20 @@ internal class SkiaRenderer : Renderer
         skyPaint?.Dispose();
     }
 
-    private void CreateResources(uint width, uint height)
+    private void CreateResources(uint targetWidth, uint targetHeight)
     {
+        width = targetWidth;
+        height = targetHeight;
+
         texture = App.Context.CreateSkiaTexture(new()
         {
             Format = App.ColorFormat,
-            Width = width,
-            Height = height,
+            Width = targetWidth,
+            Height = targetHeight,
             IsMultisamplingEnabled = true
         });
 
-        captionText = $"{App.Context.GraphicsApi}  |  {width}x{height}  |  4x MSAA Vector Graphics";
+        captionText = $"{App.Context.GraphicsApi}  |  {targetWidth}x{targetHeight}  |  4x MSAA Vector Graphics";
     }
 
     private void DestroyResources()
@@ -172,7 +177,10 @@ internal class SkiaRenderer : Renderer
         DestroyCachedGeometry();
 
         texture?.Dispose();
-        texture = null;
+        texture = null!;
+
+        width = 0;
+        height = 0;
     }
 
     private void EnsureCachedGeometry(float width, float height)
@@ -331,9 +339,6 @@ internal class SkiaRenderer : Renderer
             canvas.DrawCircle(centerX + (MathF.Cos(endAngle) * radius), centerY + (MathF.Sin(endAngle) * radius), 3.8f, dotPaint);
         }
 
-        if (diamondPath is not null)
-        {
-            canvas.DrawPath(diamondPath, diamondPaint);
-        }
+        canvas.DrawPath(diamondPath, diamondPaint);
     }
 }

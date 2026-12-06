@@ -36,10 +36,6 @@ internal static class ImGuiHelper
     {
         float width = App.LogicalWidth;
         float height = App.LogicalHeight;
-        if (width <= 0.0f || height <= 0.0f)
-        {
-            return;
-        }
 
         const float HandleRadius = 16.0f;
         const float GrabHalfWidth = 10.0f;

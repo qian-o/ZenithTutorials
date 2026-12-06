@@ -1,4 +1,5 @@
 ﻿static const float PI = 3.14159265359;
+static const uint ShadowCasterCount = 6;
 static const float3 DuskHorizon = float3(0.15, 0.18, 0.25);
 static const float3 LightDir = normalize(float3(0.45, 0.80, 0.40));
 
@@ -48,7 +49,7 @@ struct Constants
 
     float4x4 PreviousViewProjection;
 
-    float4 ShadowCasters[6];
+    float4 ShadowCasters[ShadowCasterCount];
 
     private float4 CameraPositionAndPadding;
 
@@ -159,7 +160,7 @@ FSOutput MainFS(VSOutput input)
         albedo = lerp(albedo, float3(0.82, 0.52, 0.24), track * 0.42);
 
         float shadow = 1.0;
-        for (int i = 0; i < 6; i++)
+        for (uint i = 0; i < ShadowCasterCount; i++)
         {
             float4 caster = constants.ShadowCasters[i];
             float2 projected = caster.xz - LightDir.xz * (caster.y / LightDir.y);
@@ -196,6 +197,7 @@ FSOutput MainFS(VSOutput input)
         {
             faceUv = lp.xy;
         }
+
         faceUv /= 0.5;
 
         float sdf = RoundedBoxSdf(faceUv, float2(0.74, 0.74), 0.10);

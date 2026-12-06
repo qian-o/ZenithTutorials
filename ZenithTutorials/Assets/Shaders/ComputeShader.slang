@@ -40,9 +40,9 @@ float MapScene(float3 p, float t)
 
 float3 CalcNormal(float3 p, float t)
 {
-    const float2 e = float2(0.0015, -0.0015);
+    const float2 Epsilon = float2(0.0015, -0.0015);
 
-    return normalize(e.xyy * MapScene(p + e.xyy, t) + e.yyx * MapScene(p + e.yyx, t) + e.yxy * MapScene(p + e.yxy, t) + e.xxx * MapScene(p + e.xxx, t));
+    return normalize(Epsilon.xyy * MapScene(p + Epsilon.xyy, t) + Epsilon.yyx * MapScene(p + Epsilon.yyx, t) + Epsilon.yxy * MapScene(p + Epsilon.yxy, t) + Epsilon.xxx * MapScene(p + Epsilon.xxx, t));
 }
 
 float CalcSoftShadow(float3 origin, float3 lightDir, float time)
@@ -129,6 +129,7 @@ void MainCS(uint3 dispatchThreadId: SV_DispatchThreadID)
         if (dist < 0.0015)
         {
             hit = true;
+
             break;
         }
 

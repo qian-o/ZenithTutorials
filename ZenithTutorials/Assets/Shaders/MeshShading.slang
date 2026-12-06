@@ -100,7 +100,9 @@ void DecomposeInstanceId(uint id, out uint x, out uint y, out uint z)
 
 float3 InstancePosition(uint id)
 {
-    uint x, y, z;
+    uint x;
+    uint y;
+    uint z;
     DecomposeInstanceId(id, x, y, z);
 
     float3 pos = (float3(x, y, z) - float(GridSize - 1) * 0.5) * InstanceSpacing;
@@ -111,7 +113,9 @@ float3 InstancePosition(uint id)
 
 float3 InstanceColor(uint id, out float latticeAo)
 {
-    uint x, y, z;
+    uint x;
+    uint y;
+    uint z;
     DecomposeInstanceId(id, x, y, z);
 
     float3 t = float3(x, y, z) / float(GridSize - 1);
@@ -205,7 +209,7 @@ void MainAS(uint groupId: SV_GroupID, uint groupThreadId: SV_GroupThreadID)
 [shader("mesh")]
 [numthreads(96, 1, 1)]
 [outputtopology("triangle")]
-void MainMS(uint groupId: SV_GroupID, uint groupThreadId: SV_GroupThreadID, in payload Payload meshPayload, OutputVertices<VSOutput, 49> outVertices, OutputIndices<uint3, 72> outIndices)
+void MainMS(uint groupId: SV_GroupID, uint groupThreadId: SV_GroupThreadID, in payload Payload meshPayload, OutputVertices<VSOutput, FaceVertexCount> outVertices, OutputIndices<uint3, FaceTriangleCount> outIndices)
 {
     uint instanceIndex = meshPayload.InstanceIndices[groupId / FaceCount];
     uint faceIndex = groupId % FaceCount;

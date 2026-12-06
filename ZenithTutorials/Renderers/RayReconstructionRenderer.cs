@@ -142,7 +142,7 @@ internal unsafe class RayReconstructionRenderer : Renderer
 
     public override void Update(double deltaSeconds)
     {
-        elapsedSeconds += Math.Max((float)deltaSeconds, 0.0001f);
+        elapsedSeconds += (float)deltaSeconds;
     }
 
     public override void DrawSettings()
@@ -258,7 +258,7 @@ internal unsafe class RayReconstructionRenderer : Renderer
                 JitterOffset = jitterOffset,
                 View = view,
                 Projection = projection,
-                DeltaTimeInSeconds = Math.Max((float)deltaSeconds, 0.0001f),
+                DeltaTimeInSeconds = (float)deltaSeconds,
                 Reset = reset
             });
 

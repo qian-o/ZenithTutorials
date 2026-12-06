@@ -12,7 +12,7 @@ static const float FloorFadeStart = 14.0;
 static const float FloorFadeRange = 26.0;
 
 static const float3 FloorNormal = float3(0.0, 1.0, 0.0);
-static const float3 LightDir = float3(0.6667, 0.6667, -0.3333);
+static const float3 LightDir = normalize(float3(2.0, 2.0, -1.0));
 static const float3 LightColor = float3(1.0, 0.98, 0.95);
 static const float3 AmbientColor = float3(0.15, 0.15, 0.2);
 
@@ -256,7 +256,8 @@ bool TraceShadowRay(float3 origin, float3 direction)
 
 float TraceSoftShadow(float3 origin, float3 direction, float rotation)
 {
-    float3 tangent, bitangent;
+    float3 tangent;
+    float3 bitangent;
     BuildOrthonormalBasis(direction, FloorNormal, tangent, bitangent);
 
     float lit = 0.0;
@@ -363,7 +364,8 @@ void MainCS(uint3 dispatchThreadId: SV_DispatchThreadID)
         }
         else
         {
-            float3 tangent, bitangent;
+            float3 tangent;
+            float3 bitangent;
             BuildOrthonormalBasis(reflectDir, hit.Normal, tangent, bitangent);
 
             reflected = float3(0.0);

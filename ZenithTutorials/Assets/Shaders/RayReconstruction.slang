@@ -1,5 +1,6 @@
 ﻿static const float RayEpsilon = 0.001;
 static const float TwoPI = 6.28318530718;
+static const uint SphereCount = 3;
 static const float SunRadius = 0.055;
 static const float ShadowMin = 0.28;
 static const float FloorFadeStart = 8.5;
@@ -20,7 +21,7 @@ struct Sphere
     float Roughness;
 };
 
-static const Sphere Spheres[3] =
+static const Sphere Spheres[SphereCount] =
 {
     { float3(-1.8, 1.0, 0.3), 1.0, float3(0.18, 0.40, 0.82), 0.06 },
     { float3(0.1, 0.75, -1.3), 0.75, float3(0.90, 0.68, 0.18), 0.12 },
@@ -107,7 +108,8 @@ void BuildOrthonormalBasis(float3 direction, out float3 tangent, out float3 bita
 
 float3 SampleCone(float3 direction, float coneRadius, uint2 pixel, uint salt)
 {
-    float3 tangent, bitangent;
+    float3 tangent;
+    float3 bitangent;
     BuildOrthonormalBasis(direction, tangent, bitangent);
 
     float angle = Hash(pixel, salt) * TwoPI;
@@ -173,6 +175,7 @@ bool TracePrimary(float3 origin, float3 direction, out float hitT, out int spher
     {
         hitT = 0.0;
         sphereIndex = -1;
+
         return false;
     }
 
@@ -277,7 +280,7 @@ void MainCS(uint3 dispatchThreadId: SV_DispatchThreadID)
     if (!hitSphere)
     {
         float ao = 1.0;
-        for (int i = 0; i < 3; i++)
+        for (uint i = 0; i < SphereCount; i++)
         {
             float3 toSphere = Spheres[i].Center - hitPoint;
             float r = Spheres[i].Radius;

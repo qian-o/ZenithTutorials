@@ -131,18 +131,13 @@ internal static unsafe class App
     {
         get
         {
-            if (window.Monitor is null)
-            {
-                return Vector2.One;
-            }
-
-            GlfwProvider.GLFW.Value.GetMonitorContentScale(GlfwProvider.GLFW.Value.GetMonitors(out _)[window.Monitor.Index], out float scaleX, out float scaleY);
+            GlfwProvider.GLFW.Value.GetMonitorContentScale(GlfwProvider.GLFW.Value.GetMonitors(out _)[window.Monitor!.Index], out float scaleX, out float scaleY);
 
             return new(scaleX, scaleY);
         }
     }
 
-    public static float AspectRatio => PhysicalHeight > 0 ? (float)PhysicalWidth / PhysicalHeight : 1.0f;
+    public static float AspectRatio => (float)PhysicalWidth / PhysicalHeight;
 
     public static void Run()
     {
@@ -239,7 +234,7 @@ internal static unsafe class App
 
         renderer.Update(deltaSeconds);
 
-        Context.BeginImGuiFrame(Math.Max(deltaSeconds, 0.0001), LogicalWidth, LogicalHeight, DpiScale);
+        Context.BeginImGuiFrame(deltaSeconds, LogicalWidth, LogicalHeight, DpiScale);
 
         ImGuiHelper.Overlay(DrawOverlay);
         ImGuiHelper.Settings(DrawSettings);

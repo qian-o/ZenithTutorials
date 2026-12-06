@@ -101,7 +101,7 @@ internal unsafe class SuperResolutionRenderer : Renderer
 
     public override void Update(double deltaSeconds)
     {
-        elapsedSeconds += Math.Max((float)deltaSeconds, 0.0001f);
+        elapsedSeconds += (float)deltaSeconds;
     }
 
     public override void DrawSettings()
@@ -192,11 +192,7 @@ internal unsafe class SuperResolutionRenderer : Renderer
         commandBuffer.Transition(motionVectorsTexture, default, TextureLayout.Undefined, TextureLayout.ColorAttachment);
         commandBuffer.Transition(depthTexture, default, TextureLayout.Undefined, TextureLayout.DepthStencilAttachment);
 
-        commandBuffer.BeginRenderPass(
-        [
-            ColorAttachment.Clear(colorTexture, SkyClearColor),
-            ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)
-        ], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
+        commandBuffer.BeginRenderPass([ColorAttachment.Clear(colorTexture, SkyClearColor), ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
 
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
@@ -220,7 +216,7 @@ internal unsafe class SuperResolutionRenderer : Renderer
                 MotionVectors = motionVectorsTexture,
                 JitterOffset = jitterOffset,
                 Projection = projection,
-                DeltaTimeInSeconds = Math.Max((float)deltaSeconds, 0.0001f),
+                DeltaTimeInSeconds = (float)deltaSeconds,
                 Reset = reset
             });
 
@@ -238,11 +234,7 @@ internal unsafe class SuperResolutionRenderer : Renderer
                 commandBuffer.Transition(motionVectorsTexture, default, TextureLayout.Sampled, TextureLayout.ColorAttachment);
                 commandBuffer.Transition(depthTexture, default, TextureLayout.Sampled, TextureLayout.DepthStencilAttachment);
 
-                commandBuffer.BeginRenderPass(
-                [
-                    ColorAttachment.Clear(comparisonTexture, SkyClearColor),
-                    ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)
-                ], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
+                commandBuffer.BeginRenderPass([ColorAttachment.Clear(comparisonTexture, SkyClearColor), ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
 
                 commandBuffer.SetPipeline(pipeline);
                 commandBuffer.SetVertexBuffer(vertexBuffer, 0, 0);
