@@ -8,12 +8,15 @@ namespace ZenithTutorials.Renderers;
 
 internal unsafe class TexturedQuadRenderer : Renderer
 {
+    private static readonly Vector3 CameraPosition = new(0.0f, 0.0f, 2.35f);
+
     private readonly Buffer vertexBuffer;
     private readonly Buffer indexBuffer;
     private readonly Texture texture;
     private readonly Sampler sampler;
     private readonly Buffer constantBuffer;
     private readonly GraphicsPipeline pipeline;
+    private readonly uint indexCount;
 
     private float elapsedSeconds;
 
@@ -33,10 +36,11 @@ internal unsafe class TexturedQuadRenderer : Renderer
         ];
 
         uint[] indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+        indexCount = (uint)indices.Length;
 
         vertexBuffer = App.CreateBuffer(vertices, BufferUsages.Vertex);
         indexBuffer = App.CreateBuffer(indices, BufferUsages.Index);
-        texture = App.LoadTexture("shoko.png", srgb: false, generateMipmaps: true);
+        texture = App.LoadTexture("shoko.png");
         sampler = App.Context.CreateSampler(SamplerDesc.LinearClamp());
         constantBuffer = App.CreateConstantBuffer<Constants>();
 
@@ -80,15 +84,14 @@ internal unsafe class TexturedQuadRenderer : Renderer
         Vector3 cardScale = textureAspect >= 1.0f ? new(1.42f, 1.42f / textureAspect, 1.0f) : new(1.42f * textureAspect, 1.42f, 1.0f);
         Matrix4x4 model = Matrix4x4.CreateScale(cardScale) * Matrix4x4.CreateRotationY(MathF.Sin(elapsedSeconds * 0.7f) * 0.22f) * Matrix4x4.CreateRotationX(MathF.Cos(elapsedSeconds * 0.5f) * 0.10f);
 
-        Vector3 cameraPosition = new(0.0f, 0.0f, 2.35f);
-        Matrix4x4 view = Matrix4x4.CreateLookAt(cameraPosition, Vector3.Zero, Vector3.UnitY);
+        Matrix4x4 view = Matrix4x4.CreateLookAt(CameraPosition, Vector3.Zero, Vector3.UnitY);
         Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), App.AspectRatio, 0.1f, 100.0f);
 
         Constants constants = new()
         {
             Model = model,
             ViewProjection = view * projection,
-            CameraPosition = cameraPosition,
+            CameraPosition = CameraPosition,
             Texture = texture.SampledHandle,
             Sampler = sampler.Handle
         };
@@ -106,7 +109,7 @@ internal unsafe class TexturedQuadRenderer : Renderer
         commandBuffer.SetIndexBuffer(indexBuffer, 0, IndexFormat.UInt32);
         commandBuffer.SetConstantBuffer(constantBuffer, 0);
 
-        commandBuffer.DrawIndexed(12, 1, 0, 0, 0);
+        commandBuffer.DrawIndexed(indexCount, 1, 0, 0, 0);
 
         commandBuffer.EndRenderPass();
         commandBuffer.EndDebugEvent();

@@ -85,7 +85,7 @@ internal static class ImGuiHelper
 
         if (splitX < width)
         {
-            drawList.AddImage(rightTexture.ImGuiBinding, new(splitX, 0.0f), new(width, height), new Vector2(splitRatio, 0.0f), Vector2.One);
+            drawList.AddImage(rightTexture.ImGuiBinding, new(splitX, 0.0f), new(width, height), new(splitRatio, 0.0f), Vector2.One);
         }
 
         bool isActive = isHovered || isDragging;

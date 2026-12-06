@@ -25,7 +25,7 @@ internal unsafe class HelloTriangleRenderer : Renderer
             new(PointOnCircle(330.0f, Radius), new(0.04f, 0.20f, 0.96f, 1.0f))
         ];
 
-        vertexBuffer = App.CreateBuffer<Vertex>(vertices, BufferUsages.Vertex);
+        vertexBuffer = App.CreateBuffer(vertices, BufferUsages.Vertex);
         constantBuffer = App.CreateConstantBuffer<Constants>();
 
         InputLayout inputLayout = new();

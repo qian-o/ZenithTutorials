@@ -9,6 +9,8 @@ namespace ZenithTutorials.Renderers;
 
 internal unsafe class SpinningCubeRenderer : Renderer
 {
+    private static readonly Vector3 CameraPosition = new(0.0f, 1.05f, 2.65f);
+
     private readonly Buffer vertexBuffer;
     private readonly Buffer indexBuffer;
     private readonly Buffer constantBuffer;
@@ -68,14 +70,12 @@ internal unsafe class SpinningCubeRenderer : Renderer
     {
         commandBuffer.BeginDebugEvent("Spinning Cube");
 
-        Vector3 cameraPosition = new(0.0f, 1.05f, 2.65f);
-
         Constants constants = new()
         {
             Model = Matrix4x4.CreateRotationY(elapsedSeconds * 0.85f) * Matrix4x4.CreateRotationX(elapsedSeconds * 0.45f),
-            View = Matrix4x4.CreateLookAt(cameraPosition, Vector3.Zero, Vector3.UnitY),
+            View = Matrix4x4.CreateLookAt(CameraPosition, Vector3.Zero, Vector3.UnitY),
             Projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), App.AspectRatio, 0.1f, 100.0f),
-            CameraPosition = cameraPosition
+            CameraPosition = CameraPosition
         };
 
         constantBuffer.Upload(0, new()

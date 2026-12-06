@@ -11,6 +11,10 @@ internal unsafe class IndirectDrawingRenderer : Renderer
 {
     private const uint GridSize = 8;
 
+    private static readonly Vector3 LowColor = new(0.03f, 0.12f, 0.48f);
+    private static readonly Vector3 MidColor = new(0.02f, 0.52f, 0.66f);
+    private static readonly Vector3 HighColor = new(0.90f, 0.46f, 0.08f);
+
     private readonly Instance[] instances = new Instance[GridSize * GridSize];
     private readonly Buffer vertexBuffer;
     private readonly Buffer indexBuffer;
@@ -34,9 +38,9 @@ internal unsafe class IndirectDrawingRenderer : Renderer
             InstanceCount = GridSize * GridSize
         };
 
-        vertexBuffer = App.CreateBuffer<GeometryHelper.BoxVertex>(vertices, BufferUsages.Vertex);
-        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
-        indirectBuffer = App.CreateBuffer<IndirectDrawIndexedArgs>([arguments], BufferUsages.Indirect);
+        vertexBuffer = App.CreateBuffer(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer(indices, BufferUsages.Index);
+        indirectBuffer = App.CreateBuffer([arguments], BufferUsages.Indirect);
         instanceBuffer = App.Context.CreateBuffer(new()
         {
             SizeInBytes = (uint)(sizeof(Instance) * instances.Length),
@@ -85,10 +89,6 @@ internal unsafe class IndirectDrawingRenderer : Renderer
     {
         commandBuffer.BeginDebugEvent("Indirect Drawing");
 
-        Vector3 lowColor = new(0.03f, 0.12f, 0.48f);
-        Vector3 midColor = new(0.02f, 0.52f, 0.66f);
-        Vector3 highColor = new(0.90f, 0.46f, 0.08f);
-
         fixed (Instance* pointer = instances)
         {
             for (uint i = 0; i < GridSize * GridSize; i++)
@@ -101,7 +101,7 @@ internal unsafe class IndirectDrawingRenderer : Renderer
                 float wave = MathF.Sin((radialDist * 0.85f) - (elapsedSeconds * 2.1f));
                 float heightFactor = (wave * 0.5f) + 0.5f;
 
-                Vector3 color = heightFactor < 0.5f ? Vector3.Lerp(lowColor, midColor, heightFactor * 2.0f) : Vector3.Lerp(midColor, highColor, (heightFactor - 0.5f) * 2.0f);
+                Vector3 color = heightFactor < 0.5f ? Vector3.Lerp(LowColor, MidColor, heightFactor * 2.0f) : Vector3.Lerp(MidColor, HighColor, (heightFactor - 0.5f) * 2.0f);
 
                 pointer[i] = new()
                 {

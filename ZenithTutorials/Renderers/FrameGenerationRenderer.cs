@@ -13,6 +13,18 @@ internal unsafe class FrameGenerationRenderer : Renderer
 {
     private const uint InstanceCount = 7;
 
+    private static readonly Vector3 CameraPosition = new(0.0f, 3.9f, 7.6f);
+    private static readonly Matrix4x4 StageModel = Matrix4x4.CreateScale(48.0f, 0.2f, 48.0f) * Matrix4x4.CreateTranslation(0.0f, -0.1f, 0.0f);
+    private static readonly Vector3[] BlockColors =
+    [
+        new(0.84f, 0.48f, 0.08f),
+        new(0.05f, 0.56f, 0.76f),
+        new(0.76f, 0.12f, 0.18f),
+        new(0.08f, 0.30f, 0.78f),
+        new(0.06f, 0.56f, 0.36f),
+        new(0.46f, 0.20f, 0.78f)
+    ];
+
     private readonly Instance[] instances = new Instance[InstanceCount];
     private readonly Matrix4x4[] previousModels = new Matrix4x4[InstanceCount];
     private readonly Buffer vertexBuffer;
@@ -45,8 +57,8 @@ internal unsafe class FrameGenerationRenderer : Renderer
         (GeometryHelper.BoxVertex[] vertices, uint[] indices) = GeometryHelper.CreateRoundedBox(7, new(0.5f), 0.058f);
         indexCount = (uint)indices.Length;
 
-        vertexBuffer = App.CreateBuffer<GeometryHelper.BoxVertex>(vertices, BufferUsages.Vertex);
-        indexBuffer = App.CreateBuffer<uint>(indices, BufferUsages.Index);
+        vertexBuffer = App.CreateBuffer(vertices, BufferUsages.Vertex);
+        indexBuffer = App.CreateBuffer(indices, BufferUsages.Index);
         instanceBuffer = App.Context.CreateBuffer(new()
         {
             SizeInBytes = (uint)(sizeof(Instance) * instances.Length),
@@ -118,8 +130,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
         bool reset = frameIndex is 0 || hasPendingReset;
         hasPendingReset = false;
 
-        Vector3 cameraPosition = new(0.0f, 3.9f, 7.6f);
-        Matrix4x4 view = Matrix4x4.CreateLookAt(cameraPosition, new(0.0f, 0.65f, 0.0f), Vector3.UnitY);
+        Matrix4x4 view = Matrix4x4.CreateLookAt(CameraPosition, new(0.0f, 0.65f, 0.0f), Vector3.UnitY);
         Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(45.0f), App.AspectRatio, 0.1f, 100.0f);
         Matrix4x4 viewProjection = view * projection;
 
@@ -135,7 +146,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
             ViewProjection = viewProjection,
             PreviousViewProjection = previousViewProjection,
             ShadowCasters = shadowCasters,
-            CameraPosition = cameraPosition,
+            CameraPosition = CameraPosition,
             Instances = instanceBuffer.StorageReadOnlyHandle
         };
 
@@ -215,35 +226,24 @@ internal unsafe class FrameGenerationRenderer : Renderer
 
     private ShadowCasters UpdateInstances(bool reset)
     {
-        Vector3[] blockColors =
-        [
-            new(0.84f, 0.48f, 0.08f),
-            new(0.05f, 0.56f, 0.76f),
-            new(0.76f, 0.12f, 0.18f),
-            new(0.08f, 0.30f, 0.78f),
-            new(0.06f, 0.56f, 0.36f),
-            new(0.46f, 0.20f, 0.78f)
-        ];
-
-        Matrix4x4 stageModel = Matrix4x4.CreateScale(48.0f, 0.2f, 48.0f) * Matrix4x4.CreateTranslation(0.0f, -0.1f, 0.0f);
         instances[0] = new()
         {
-            Model = stageModel,
-            PreviousModel = reset ? stageModel : previousModels[0],
+            Model = StageModel,
+            PreviousModel = reset ? StageModel : previousModels[0],
             ColorAndKind = new(0.22f, 0.26f, 0.34f, 1.0f)
         };
-        previousModels[0] = stageModel;
+        previousModels[0] = StageModel;
 
         ShadowCasters casters = default;
         Span<Vector4> casterSpan = casters;
 
-        for (int i = 0; i < blockColors.Length; i++)
+        for (int i = 0; i < BlockColors.Length; i++)
         {
-            float t = (float)i / blockColors.Length;
+            const float Radius = 2.55f;
+            float t = (float)i / BlockColors.Length;
             float angle = (elapsedSeconds * 1.15f) + (t * MathF.Tau);
-            const float radius = 2.55f;
-            float x = MathF.Cos(angle) * radius;
-            float z = MathF.Sin(angle) * radius;
+            float x = MathF.Cos(angle) * Radius;
+            float z = MathF.Sin(angle) * Radius;
             float y = 0.56f + (MathF.Sin((elapsedSeconds * 2.0f) + (t * MathF.Tau * 2.0f)) * 0.12f);
 
             Matrix4x4 model = Matrix4x4.CreateScale(0.78f) * Matrix4x4.CreateRotationZ(0.24f) * Matrix4x4.CreateRotationY(-angle) * Matrix4x4.CreateTranslation(x, y, z);
@@ -253,7 +253,7 @@ internal unsafe class FrameGenerationRenderer : Renderer
             {
                 Model = model,
                 PreviousModel = reset ? model : previousModels[slot],
-                ColorAndKind = new(blockColors[i], 0.0f)
+                ColorAndKind = new(BlockColors[i], 0.0f)
             };
             previousModels[slot] = model;
             casterSpan[i] = new(x, y, z, 0.48f);

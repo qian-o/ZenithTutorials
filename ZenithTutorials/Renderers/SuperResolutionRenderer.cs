@@ -13,6 +13,15 @@ internal unsafe class SuperResolutionRenderer : Renderer
 {
     private const uint InstanceCount = 5;
 
+    private static readonly Vector4 SkyClearColor = new(0.76f, 0.87f, 0.99f, 1.0f);
+    private static readonly Matrix4x4 FloorModel = Matrix4x4.CreateScale(48.0f, 0.2f, 48.0f) * Matrix4x4.CreateTranslation(0.0f, -0.1f, 0.0f);
+    private static readonly Vector3[] SatelliteColors =
+    [
+        new(0.74f, 0.10f, 0.15f),
+        new(0.82f, 0.46f, 0.08f),
+        new(0.06f, 0.50f, 0.38f)
+    ];
+
     private readonly Instance[] instances = new Instance[InstanceCount];
     private readonly Matrix4x4[] previousModels = new Matrix4x4[InstanceCount];
     private readonly Buffer vertexBuffer;
@@ -190,7 +199,7 @@ internal unsafe class SuperResolutionRenderer : Renderer
 
         commandBuffer.BeginRenderPass(
         [
-            ColorAttachment.Clear(colorTexture, new(0.76f, 0.87f, 0.99f, 1.0f)),
+            ColorAttachment.Clear(colorTexture, SkyClearColor),
             ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)
         ], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
 
@@ -236,7 +245,7 @@ internal unsafe class SuperResolutionRenderer : Renderer
 
                 commandBuffer.BeginRenderPass(
                 [
-                    ColorAttachment.Clear(comparisonTexture, new(0.76f, 0.87f, 0.99f, 1.0f)),
+                    ColorAttachment.Clear(comparisonTexture, SkyClearColor),
                     ColorAttachment.Clear(motionVectorsTexture, Vector4.Zero)
                 ], DepthStencilAttachment.Clear(depthTexture, 1.0f, 0));
 
@@ -286,14 +295,13 @@ internal unsafe class SuperResolutionRenderer : Renderer
 
     private ShadowCasters UpdateInstances(bool reset)
     {
-        Matrix4x4 floorModel = Matrix4x4.CreateScale(48.0f, 0.2f, 48.0f) * Matrix4x4.CreateTranslation(0.0f, -0.1f, 0.0f);
         instances[0] = new()
         {
-            Model = floorModel,
-            PreviousModel = reset ? floorModel : previousModels[0],
+            Model = FloorModel,
+            PreviousModel = reset ? FloorModel : previousModels[0],
             ColorAndKind = new(0.8f, 0.8f, 0.8f, 1.0f)
         };
-        previousModels[0] = floorModel;
+        previousModels[0] = FloorModel;
 
         ShadowCasters casters = default;
         Span<Vector4> casterSpan = casters;
@@ -308,31 +316,25 @@ internal unsafe class SuperResolutionRenderer : Renderer
         previousModels[1] = centerModel;
         casterSpan[0] = new(0.0f, 0.59f, 0.0f, 0.72f);
 
-        Vector3[] satelliteColors =
-        [
-            new(0.74f, 0.10f, 0.15f),
-            new(0.82f, 0.46f, 0.08f),
-            new(0.06f, 0.50f, 0.38f)
-        ];
-
-        for (int i = 0; i < satelliteColors.Length; i++)
+        for (int i = 0; i < SatelliteColors.Length; i++)
         {
-            float angle = (elapsedSeconds * 0.45f) + (i * MathF.Tau / satelliteColors.Length);
-            float x = MathF.Cos(angle) * 2.35f;
-            float z = MathF.Sin(angle) * 2.35f;
-            const float y = 0.46f;
+            const float Radius = 2.35f;
+            const float Y = 0.46f;
+            float angle = (elapsedSeconds * 0.45f) + (i * MathF.Tau / SatelliteColors.Length);
+            float x = MathF.Cos(angle) * Radius;
+            float z = MathF.Sin(angle) * Radius;
 
-            Matrix4x4 model = Matrix4x4.CreateScale(0.92f) * Matrix4x4.CreateRotationY(angle + (elapsedSeconds * 0.6f)) * Matrix4x4.CreateTranslation(x, y, z);
+            Matrix4x4 model = Matrix4x4.CreateScale(0.92f) * Matrix4x4.CreateRotationY(angle + (elapsedSeconds * 0.6f)) * Matrix4x4.CreateTranslation(x, Y, z);
 
             int slot = i + 2;
             instances[slot] = new()
             {
                 Model = model,
                 PreviousModel = reset ? model : previousModels[slot],
-                ColorAndKind = new(satelliteColors[i], 0.0f)
+                ColorAndKind = new(SatelliteColors[i], 0.0f)
             };
             previousModels[slot] = model;
-            casterSpan[i + 1] = new(x, y, z, 0.58f);
+            casterSpan[i + 1] = new(x, Y, z, 0.58f);
         }
 
         fixed (Instance* pointer = instances)

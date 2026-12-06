@@ -9,34 +9,34 @@ internal class SkiaRenderer : Renderer
 {
     private static readonly (float YRatio, float Amplitude, float Speed, SKColor TopColor, SKColor BottomColor)[] AuroraRibbons =
     [
-        (0.56f, 52.0f, 0.8f, new SKColor(56, 189, 248, 72), new SKColor(56, 189, 248, 0)),
-        (0.62f, 44.0f, -1.1f, new SKColor(129, 140, 248, 68), new SKColor(129, 140, 248, 0)),
-        (0.68f, 36.0f, 1.4f, new SKColor(52, 211, 153, 58), new SKColor(52, 211, 153, 0))
+        (0.56f, 52.0f, 0.8f, new(56, 189, 248, 72), new(56, 189, 248, 0)),
+        (0.62f, 44.0f, -1.1f, new(129, 140, 248, 68), new(129, 140, 248, 0)),
+        (0.68f, 36.0f, 1.4f, new(52, 211, 153, 58), new(52, 211, 153, 0))
     ];
 
     private static readonly (float Scale, float Speed, float Sweep, SKColor Color)[] OrbitalArcs =
     [
-        (0.74f, 42.0f, 128.0f, new SKColor(56, 189, 248)),
-        (0.56f, -64.0f, 108.0f, new SKColor(129, 140, 248)),
-        (0.38f, 92.0f, 90.0f, new SKColor(251, 191, 36))
+        (0.74f, 42.0f, 128.0f, new(56, 189, 248)),
+        (0.56f, -64.0f, 108.0f, new(129, 140, 248)),
+        (0.38f, 92.0f, 90.0f, new(251, 191, 36))
     ];
 
     private readonly SKPaint skyPaint = new();
     private readonly SKPaint glowPaint = new();
     private readonly SKPaint ribbonFillPaint = new() { IsAntialias = true };
     private readonly SKPaint ribbonLinePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.0f };
-    private readonly SKPaint titlePaint = new() { Color = new SKColor(238, 244, 252), IsAntialias = true };
-    private readonly SKPaint captionPaint = new() { Color = new SKColor(148, 168, 198), IsAntialias = true };
-    private readonly SKPaint glassFillPaint = new() { Color = new SKColor(15, 23, 38, 175), IsAntialias = true };
-    private readonly SKPaint glassBorderPaint = new() { Color = new SKColor(110, 165, 240, 95), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f };
-    private readonly SKPaint majorTickPaint = new() { Color = new SKColor(186, 214, 248, 170), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.6f };
-    private readonly SKPaint minorTickPaint = new() { Color = new SKColor(120, 152, 196, 85), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.0f };
-    private readonly SKPaint trackPaint = new() { Color = new SKColor(58, 76, 106, 90), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4.0f };
+    private readonly SKPaint titlePaint = new() { Color = new(238, 244, 252), IsAntialias = true };
+    private readonly SKPaint captionPaint = new() { Color = new(148, 168, 198), IsAntialias = true };
+    private readonly SKPaint glassFillPaint = new() { Color = new(15, 23, 38, 175), IsAntialias = true };
+    private readonly SKPaint glassBorderPaint = new() { Color = new(110, 165, 240, 95), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f };
+    private readonly SKPaint majorTickPaint = new() { Color = new(186, 214, 248, 170), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.6f };
+    private readonly SKPaint minorTickPaint = new() { Color = new(120, 152, 196, 85), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.0f };
+    private readonly SKPaint trackPaint = new() { Color = new(58, 76, 106, 90), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4.0f };
     private readonly SKPaint outerGlowPaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 14.0f, StrokeCap = SKStrokeCap.Round };
     private readonly SKPaint innerGlowPaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 8.5f, StrokeCap = SKStrokeCap.Round };
     private readonly SKPaint corePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4.2f, StrokeCap = SKStrokeCap.Round };
     private readonly SKPaint dotPaint = new() { Color = SKColors.White, IsAntialias = true };
-    private readonly SKPaint diamondPaint = new() { Color = new SKColor(226, 238, 255), IsAntialias = true };
+    private readonly SKPaint diamondPaint = new() { Color = new(226, 238, 255), IsAntialias = true };
     private readonly SKPathBuilder pathBuilder = new();
     private readonly SKShader?[] ribbonShaders = new SKShader?[AuroraRibbons.Length];
     private readonly SKFont titleFont;
@@ -190,8 +190,8 @@ internal class SkiaRenderer : Renderer
         float centerX = width * 0.5f;
         float centerY = height * 0.48f;
 
-        skyShader = SKShader.CreateLinearGradient(new(0.0f, 0.0f), new(width, height), [new SKColor(10, 14, 24), new SKColor(18, 28, 48), new SKColor(12, 18, 32)], SKShaderTileMode.Clamp);
-        glowShader = SKShader.CreateRadialGradient(new(centerX, centerY), MathF.Max(width, height) * 0.45f, [new SKColor(56, 139, 253, 52), new SKColor(139, 92, 246, 18), new SKColor(10, 14, 24, 0)], SKShaderTileMode.Clamp);
+        skyShader = SKShader.CreateLinearGradient(new(0.0f, 0.0f), new(width, height), [new(10, 14, 24), new(18, 28, 48), new(12, 18, 32)], SKShaderTileMode.Clamp);
+        glowShader = SKShader.CreateRadialGradient(new(centerX, centerY), MathF.Max(width, height) * 0.45f, [new(56, 139, 253, 52), new(139, 92, 246, 18), new(10, 14, 24, 0)], SKShaderTileMode.Clamp);
 
         for (int i = 0; i < AuroraRibbons.Length; i++)
         {
@@ -316,7 +316,7 @@ internal class SkiaRenderer : Renderer
             SKRect bounds = new(centerX - radius, centerY - radius, centerX + radius, centerY + radius);
             canvas.DrawOval(bounds, trackPaint);
 
-            float startAngle = ((elapsedSeconds * speed) % 360.0f) + (i * 55.0f);
+            float startAngle = (elapsedSeconds * speed % 360.0f) + (i * 55.0f);
 
             pathBuilder.AddArc(bounds, startAngle, sweep);
             using SKPath arcPath = pathBuilder.Detach();

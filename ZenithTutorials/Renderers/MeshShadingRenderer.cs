@@ -10,6 +10,8 @@ namespace ZenithTutorials.Renderers;
 
 internal unsafe class MeshShadingRenderer : Renderer
 {
+    private const uint TaskGroupCount = 32;
+
     private readonly Buffer vertexBuffer;
     private readonly Buffer triangleBuffer;
     private readonly Buffer constantBuffer;
@@ -29,8 +31,8 @@ internal unsafe class MeshShadingRenderer : Renderer
 
         (GeometryHelper.SphereVertex[] sphereVertices, GeometryHelper.SphereTriangle[] faceTriangles) = GeometryHelper.CreateSphereMeshlets(6, 0.44f);
 
-        vertexBuffer = App.CreateBuffer<GeometryHelper.SphereVertex>(sphereVertices, BufferUsages.StorageReadOnly);
-        triangleBuffer = App.CreateBuffer<GeometryHelper.SphereTriangle>(faceTriangles, BufferUsages.StorageReadOnly);
+        vertexBuffer = App.CreateBuffer(sphereVertices, BufferUsages.StorageReadOnly);
+        triangleBuffer = App.CreateBuffer(faceTriangles, BufferUsages.StorageReadOnly);
         constantBuffer = App.CreateConstantBuffer<Constants>();
 
         using Shader taskShader = App.LoadShader("MeshShading.slang", "MainAS");
@@ -99,7 +101,7 @@ internal unsafe class MeshShadingRenderer : Renderer
         commandBuffer.SetPipeline(pipeline);
         commandBuffer.SetConstantBuffer(constantBuffer, 0);
 
-        commandBuffer.DispatchMesh(32, 1, 1);
+        commandBuffer.DispatchMesh(TaskGroupCount, 1, 1);
 
         commandBuffer.EndRenderPass();
         commandBuffer.EndDebugEvent();
