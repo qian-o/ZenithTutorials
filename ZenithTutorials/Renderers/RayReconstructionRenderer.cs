@@ -155,7 +155,7 @@ internal unsafe class RayReconstructionRenderer : Renderer
             {
                 quality = selectedQuality;
 
-                App.Context.GraphicsQueue.Timeline.Signal().Wait();
+                App.Context.GraphicsQueue.WaitIdle();
 
                 uint targetWidth = width;
                 uint targetHeight = height;

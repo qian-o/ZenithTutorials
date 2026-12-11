@@ -151,7 +151,7 @@ internal static unsafe class App
         window.Render -= OnRender;
         window.Update -= OnUpdate;
 
-        Context.GraphicsQueue.Timeline.Signal().Wait();
+        Context.WaitIdle();
 
         renderer.Dispose();
         swapChain.Dispose();
@@ -269,15 +269,15 @@ internal static unsafe class App
 
         commandBuffer.Transition(drawable, default, TextureLayout.ColorAttachment, TextureLayout.Sampled);
 
-        commandBuffer.Submit();
+        Submission submission = commandBuffer.Submit();
 
         if (frameGenerationArgs is FrameGenerationSwapChainArgs args)
         {
-            swapChain.Present(args);
+            swapChain.Present(args, submission);
         }
         else
         {
-            swapChain.Present();
+            swapChain.Present(submission);
         }
     }
 
@@ -301,7 +301,7 @@ internal static unsafe class App
             return;
         }
 
-        Context.GraphicsQueue.Timeline.Signal().Wait();
+        Context.WaitIdle();
 
         renderer.Dispose();
         renderer = Tutorials[index].Create();
